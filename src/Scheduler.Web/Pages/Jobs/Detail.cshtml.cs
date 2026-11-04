@@ -54,10 +54,14 @@ public class DetailModel : PageModel
             var cursor = DateTime.UtcNow;
             for (var i = 0; i < 3; i++)
             {
-                var next = expr.GetNextOccurrence(cursor, _tz);
-                if (next is null) break;
-                NextOccurrencesLocal.Add(next.Value.ToString("yyyy-MM-dd HH:mm:ss"));
-                cursor = next.Value.AddSeconds(1);
+                // GetNextOccurrence(fromUtc, zone) returns a UTC instant — convert to the
+                // job's zone for display (the card is labeled "Upcoming Runs (tz)").
+                var nextUtc = expr.GetNextOccurrence(cursor, _tz);
+                if (nextUtc is null) break;
+                NextOccurrencesLocal.Add(
+                    TimeZoneInfo.ConvertTime(DateTime.SpecifyKind(nextUtc.Value, DateTimeKind.Utc), _tz)
+                        .ToString("yyyy-MM-dd HH:mm:ss"));
+                cursor = nextUtc.Value.AddSeconds(1);
             }
         }
         catch { /* invalid cron — leave empty */ }

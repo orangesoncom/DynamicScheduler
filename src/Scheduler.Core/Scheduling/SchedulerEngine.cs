@@ -146,7 +146,45 @@ public class SchedulerEngine : IDisposable
             return;
 
         // Fire and forget — the run itself is fully async so other jobs/timers are never blocked.
-        _ = Task.Run(() => ExecuteCronRunAsync(jobId, generation));
+        // Safety net: an unhandled failure in the tick (DB hiccup, unexpected throw) is logged and
+        // the schedule is re-armed in `finally`, so one bad tick can never silently kill a job.
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await ExecuteCronRunAsync(jobId, generation);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Cron tick failed for job {JobId} — schedule will be re-armed anyway", jobId);
+            }
+            finally
+            {
+                TryRearm(jobId, generation);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Re-arms the job's timer after a cron tick, unless a newer generation was scheduled meanwhile.
+    /// Runs from the tick's `finally` — guaranteed even when the tick itself failed.
+    /// Missed ticks are skipped, not queued (re-arm computes the next occurrence from NOW).
+    /// </summary>
+    private void TryRearm(Guid jobId, int generation)
+    {
+        if (!_timers.TryGetValue(jobId, out var t) || t.Generation != generation)
+            return; // superseded by a newer ScheduleJob — nothing to do
+
+        try
+        {
+            ScheduleJob(jobId, "cron-iteration");
+        }
+        catch (Exception ex)
+        {
+            // Last resort: keep the timer entry so the job is still re-armed on next
+            // startup / enable / edit. Never let this throw into the background task.
+            _logger.LogError(ex, "Failed to re-arm schedule for job {JobId} after tick", jobId);
+        }
     }
 
     private async Task ExecuteCronRunAsync(Guid jobId, int generation)
@@ -174,11 +212,9 @@ public class SchedulerEngine : IDisposable
             await StartRunAsync(job, TriggerType.Cron);
         }
 
-        // Re-arm from NOW (missed ticks are skipped, not queued)
-        if (_timers.TryGetValue(jobId, out var timer) && timer.Generation == generation)
-        {
-            ScheduleJob(jobId, "cron-iteration");
-        }
+        // Re-arm happens in the caller's `finally` (TryRearm) — guaranteed even if
+        // the run start or the DB access above throws. Missed ticks are skipped,
+        // not queued: the next occurrence is computed from NOW.
     }
 
     // ============ Run execution ============
@@ -264,9 +300,19 @@ public class SchedulerEngine : IDisposable
             }
             finally
             {
-                _runCts.TryRemove(runId, out _);
-                cts.Dispose();
-                _registry.EndRun(job.Id, runId); // free the slot; job can run again
+                // Cleanup must never throw out of this background task — a throw here
+                // would leak the overlap-guard slot (job could never run again on
+                // this instance) and surface as an unobserved task exception.
+                try
+                {
+                    _runCts.TryRemove(runId, out _);
+                    cts.Dispose();
+                    _registry.EndRun(job.Id, runId); // free the slot; job can run again
+                }
+                catch (Exception cleanupEx)
+                {
+                    _logger.LogError(cleanupEx, "Cleanup failed for run {Run} of job {Job}", runId, job.Name);
+                }
             }
         });
 
@@ -311,13 +357,11 @@ public class SchedulerEngine : IDisposable
         {
             var expr = CronExpression.Parse(cronExpression, CronFormat.IncludeSeconds);
             var tz = ResolveTimeZone(timeZoneId);
-            // SQLite may round-trip DateTime with Kind=Unspecified — Cronos requires Utc
             var now = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc);
-            var nextLocal = expr.GetNextOccurrence(now, tz);
-            if (nextLocal is null) return null;
-            // Cronos returns Kind=Unspecified local time; mark as such for a clean UTC conversion
-            var local = DateTime.SpecifyKind(nextLocal.Value, DateTimeKind.Unspecified);
-            return TimeZoneInfo.ConvertTimeToUtc(local, tz);
+            // NOTE: GetNextOccurrence(fromUtc, zone) already returns the *final UTC instant* —
+            // it converts internally from the zone's local time back to UTC. Do NOT convert again;
+            // a second conversion shifts the result by the zone offset (busy-loop bug).
+            return expr.GetNextOccurrence(now, tz);
         }
         catch (CronFormatException)
         {
