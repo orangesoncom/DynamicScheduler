@@ -1,0 +1,20 @@
+# Build artifacts
+bin/
+obj/
+publish/
+artifacts/
+
+# Runtime data (SQLite db, uploaded job artifacts, run logs)
+src/Scheduler.Web/data/
+
+# IDE / OS
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+.DS_Store
+
+# Test results
+TestResults/
+*.trx

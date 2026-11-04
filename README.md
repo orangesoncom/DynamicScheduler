@@ -1,0 +1,179 @@
+# Dynamic Scheduler
+
+Scheduler berbasis .NET yang **dinamis**: tambah/edit/hapus job lewat Web UI atau API tanpa restart. Job berupa aplikasi console .NET (atau executable lain) yang di-upload sebagai **zip artifact**, dijadwalkan dengan **cron expression** (6 field, dengan detik), dan output-nya bisa di-**stream real-time**.
+
+## Fitur
+
+- ✅ CRUD job via REST API + Razor Pages UI
+- ✅ Upload artifact zip (hasil `dotnet publish`), entry file `.dll` (cross-platform via `dotnet`) atau native binary
+- ✅ Cron expression dinamis — diedit via API/UI langsung reschedule tanpa restart (pakai [Cronos](https://github.com/HangfireIO/Cronos))
+- ✅ Run manual dengan **SSE streaming** output, atau `mode=async` (balikin `runId`, log bisa dibuka belakangan)
+- ✅ Riwayat run (by cron & manual) + log per run, bisa di-tail
+- ✅ **Serial per job, paralel antar job**: job yang sama gak bisa jalan dobel (manual atau cron, dua-duanya dijaga — manual ke-tolak `409 Conflict`, cron tick di-skip dengan warning), job berbeda tetap jalan paralel
+- ✅ Argument per job (command-line style, dukung quoted args) + environment variables (JSON)
+- ✅ Timeout per job (proses dibunuh → status `Timeout`)
+- ✅ Cancel run yang lagi jalan
+- ✅ SQLite + EF Core (WAL mode), migrasi otomatis saat startup
+
+## Struktur
+
+```
+src/
+  Scheduler.Web/    # ASP.NET Core: API + Razor Pages UI
+  Scheduler.Core/   # Scheduler engine, process runner, SSE registry
+  Scheduler.Data/   # EF Core + SQLite
+samples/
+  SampleJob/        # Contoh job console app buat di-upload
+data/
+  scheduler.db      # SQLite
+  artifacts/{id}/   # zip yang di-extract per job
+  logs/{runId}.log  # output per run
+```
+
+## Konfigurasi database
+
+Demo jalan dengan SQLite out-of-the-box. Migrasi ke prod database tinggal ganti config (appsettings.json atau environment variable):
+
+| Provider | Config |
+|---|---|
+| SQLite (default) | `Database:Provider=Sqlite`, `Database:Connection=data/scheduler.db` (atau connection string lengkap) |
+| PostgreSQL | `Database:Provider=Postgres`, `Database:Connection=Host=localhost;Database=scheduler;Username=…;Password=…` |
+| SQL Server | `Database:Provider=SqlServer`, `Database:Connection=Server=…;Database=scheduler;…` |
+
+Environment variable equivalents: `SCHEDULER_DB_PROVIDER`, `SCHEDULER_DB_CONNECTION`.
+
+```json
+// appsettings.Production.json
+{
+  "Database": {
+    "Provider": "Postgres",
+    "Connection": "Host=db;Database=scheduler;Username=scheduler;Password=…"
+  }
+}
+```
+
+Migrations untuk provider lain di-generate dengan env var, contoh Postgres:
+
+```bash
+SCHEDULER_DB_PROVIDER=Postgres \
+SCHEDULER_DB_CONNECTION="Host=localhost;Database=scheduler;Username=postgres;Password=postgres" \
+dotnet ef migrations add InitialPostgres --project src/Scheduler.Data --startup-project src/Scheduler.Web
+```
+
+(Migrations apply otomatis saat startup, jadi begitu schema-nya di-generate per provider, deploy tinggal jalan. Database SQLite dan folder `data/` dibuat otomatis saat pertama kali jalan — gak perlu setup apa pun.)
+
+## Menjalankan
+
+```bash
+dotnet run --project src/Scheduler.Web --urls http://localhost:5099
+```
+
+Buka `http://localhost:5099` — dashboard job.
+
+## Membuat & Meng-upload Job (contoh dengan SampleJob)
+
+```bash
+# 1. Publish + zip
+dotnet publish samples/SampleJob -c Release -o /tmp/samplejob-publish
+cd /tmp/samplejob-publish && zip -q -r /tmp/SampleJob.zip .
+
+# 2. Buat job via API
+curl -X POST http://localhost:5099/api/jobs \
+  -F "name=Sample Job" \
+  -F "cron=*/30 * * * * *" \
+  -F "arguments=--duration=5 --interval=1 --tag=hello" \
+  -F "entryType=DotnetDll" \
+  -F "entryFile=SampleJob.dll" \
+  -F "artifact=@/tmp/SampleJob.zip"
+```
+
+Atau lewat UI: **+ New Job** → isi form + upload zip.
+
+> **Catatan entry file**: pilih `DotnetDll` + file `.dll` untuk cross-platform (dijalankan `dotnet SampleJob.dll`). `NativeExecutable` hanya jalan jika binary cocok dengan OS host.
+
+## API
+
+| Method | Route | Keterangan |
+|---|---|---|
+| GET | `/api/jobs` | Daftar job |
+| GET | `/api/jobs/{id}` | Detail job |
+| POST | `/api/jobs` | Buat job (multipart: metadata + `artifact` zip) |
+| PUT | `/api/jobs/{id}` | Edit (cron/args/enabled/dll) — auto reschedule |
+| DELETE | `/api/jobs/{id}` | Hapus job + artifact |
+| POST | `/api/jobs/{id}/enable` · `/disable` | Toggle schedule |
+| GET | `/api/jobs/{id}/next-occurrences?count=3` | Preview jadwal berikutnya |
+| POST | `/api/jobs/{id}/run` | **Run manual** — `mode=stream` (default, SSE) atau `mode=async` (→ `runId`) |
+| GET | `/api/jobs/{id}/runs?limit=50` | Riwayat run |
+| GET | `/api/runs/{runId}` | Detail run |
+| POST | `/api/runs/{runId}/cancel` | Cancel run (kill proses) |
+| GET | `/api/runs/{runId}/logs` | Log run — SSE live kalau masih running, plain text kalau selesai (`?tail=100`) |
+
+### Contoh run manual + streaming
+
+```bash
+# Streaming langsung di terminal (Ctrl+C aman, proses tetap jalan)
+curl -N -X POST http://localhost:5099/api/jobs/{id}/run
+
+# Async: ambil runId, lihat log belakangan
+RUN=$(curl -s -X POST "http://localhost:5099/api/jobs/{id}/run?mode=async" | jq -r .runId)
+curl -N http://localhost:5099/api/runs/$RUN/logs   # live SSE
+curl http://localhost:5099/api/runs/$RUN/logs      # snapshot setelah selesai
+```
+
+### Contoh edit cron dinamis
+
+```bash
+curl -X PUT http://localhost:5099/api/jobs/{id} -F "cron=0 */5 * * * *" -F "arguments=--tag=baru"
+```
+
+## Cron format
+
+6 field (detik pertama), standar cron:
+
+```
+┌───────────── detik (0–59)
+│ ┌────────────── menit (0–59)
+│ │ ┌─────────────── jam (0–23)
+│ │ │ ┌──────────────── hari bulan (1–31)
+│ │ │ │ ┌───────────────── bulan (1–12)
+│ │ │ │ │ ┌────────────────── hari minggu (0–6)
+* * * * * *
+```
+
+Contoh: `*/10 * * * * *` (tiap 10 detik) · `0 */5 * * * *` (tiap 5 menit) · `0 0 12 * * *` (tiap hari jam 12:00)
+
+### Penjelasan cron dalam bahasa manusia
+
+Setiap job menampilkan **deskripsi cron** di API & UI, plus live preview saat create/edit form:
+
+| Expression | Deskripsi |
+|---|---|
+| `*/15 * * * * *` | Every 15 seconds |
+| `0 */5 * * * *` | Every 5 minutes |
+| `0 0 * * * *` | Every hour at minute 0 |
+| `0 0 9,18 * * *` | Every day at 09:00, 18:00 |
+| `0 0 9 * * 1-5` | At 09:00 on weekdays (Mon–Fri) |
+| `0 30 12 1 * *` | On day 1 of every month at 12:30 |
+| `0 0 0 * * 0` | At 00:00 every Sunday |
+| `* * * * * *` | Every second |
+
+Endpoint: `GET /api/cron/describe?expression=0 0 9 * * 1-5` (invalid cron → 400 dengan pesan error).
+
+## Overlap protection
+
+1 job = maksimal 1 run aktif, apapun trigger-nya:
+
+- Manual run saat cron run jalan → **409 Conflict** (berisi info run aktif)
+- Cron tick saat run sebelumnya masih jalan → **tick di-skip** (tidak di-antrekan), dicatat di log scheduler
+- Job **berbeda** tidak saling memblokir — semuanya jalan paralel
+
+## SampleJob arguments
+
+| Argumen | Efek |
+|---|---|
+| `--duration=NN` | Durasi total (detik, default 10) |
+| `--interval=NN` | Interval heartbeat (detik, default 1) |
+| `--tag=XYZ` | Nilai yang di-echo di tiap heartbeat |
+| `--fail` | Exit code 1 di akhir (test status Failed) |
+| `--exit=NN` | Custom exit code |
+| `--crash` | Unhandled exception di tengah jalan |
