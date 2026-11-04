@@ -81,7 +81,6 @@ app.UseSwaggerUI(options =>
 {
     options.SwaggerEndpoint("/openapi/v1.json", "Dynamic Scheduler API v1");
     options.DocumentTitle = "Dynamic Scheduler API";
-    options.InjectStylesheet("/css/swagger-theme.css");
 });
 
 app.MapRazorPages();
