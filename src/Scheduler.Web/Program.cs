@@ -20,6 +20,33 @@ builder.Services.AddDbContext<SchedulerDbContext>(o =>
 builder.Services.AddRazorPages();
 builder.Services.AddSchedulerCore();
 
+// ----- OpenAPI / Swagger -----
+builder.Services.AddOpenApi(options =>
+{
+    options.OpenApiVersion = Microsoft.OpenApi.OpenApiSpecVersion.OpenApi3_0;
+    options.AddDocumentTransformer((doc, ctx, ct) =>
+    {
+        doc.Info = new Microsoft.OpenApi.OpenApiInfo
+        {
+            Title = "Dynamic Scheduler API",
+            Version = "v1",
+            Description = """
+                REST API for the Dynamic Scheduler: manage jobs (upload zip artifacts, cron scheduling),
+                trigger manual runs, and consume run output.
+
+                ## Conventions
+                - Cron expressions are 6-field (with seconds), e.g. `*/10 * * * * *` = every 10 seconds.
+                  Validate/describe them via `GET /api/cron/describe`.
+                - All timestamps are returned in UTC (ISO 8601). Display times in the job's `timeZoneId`.
+                - Jobs run as separate OS processes. Only ONE run per job can be active at a time —
+                  a second trigger while running returns `409 Conflict`. Different jobs run in parallel.
+                - Job processes receive env vars: `TZ`, `SCHEDULER_TIMEZONE`, `SCHEDULER_JOB_ID`, `SCHEDULER_RUN_ID`.
+                """
+        };
+        return Task.CompletedTask;
+    });
+});
+
 // Point the scheduler at the web app's content root for data/ (artifacts, logs)
 builder.Services.AddSingleton<Scheduler.Core.SchedulerOptions>(sp =>
     new Scheduler.Core.SchedulerOptions { BasePath = builder.Environment.ContentRootPath });
@@ -48,24 +75,157 @@ if (!app.Environment.IsDevelopment())
 app.UseStaticFiles();
 app.UseRouting();
 
+// ----- Swagger UI (dev/integration helper; OpenAPI doc always available) -----
+app.MapOpenApi(); // serves /openapi/v1.json
+app.UseSwaggerUI(options =>
+{
+    options.SwaggerEndpoint("/openapi/v1.json", "Dynamic Scheduler API v1");
+    options.DocumentTitle = "Dynamic Scheduler API";
+    options.InjectStylesheet("/css/swagger-theme.css");
+});
+
 app.MapRazorPages();
 
 // ----- Jobs API -----
-app.MapGet("/api/jobs", JobsApi.GetAll);
-app.MapGet("/api/jobs/{id:guid}", JobsApi.GetOne);
-app.MapGet("/api/cron/describe", (string expression) => JobsApi.DescribeCron(expression));
-app.MapPost("/api/jobs", JobsApi.Create);
-app.MapPut("/api/jobs/{id:guid}", JobsApi.Update);
-app.MapDelete("/api/jobs/{id:guid}", JobsApi.Delete);
-app.MapPost("/api/jobs/{id:guid}/enable", (Guid id, SchedulerDbContext db, SchedulerEngine e) => JobsApi.SetEnabled(id, true, db, e));
-app.MapPost("/api/jobs/{id:guid}/disable", (Guid id, SchedulerDbContext db, SchedulerEngine e) => JobsApi.SetEnabled(id, false, db, e));
-app.MapGet("/api/jobs/{id:guid}/next-occurrences", JobsApi.NextOccurrences);
+app.MapGet("/api/jobs", JobsApi.GetAll)
+    .WithSummary("List all jobs")
+    .WithDescription("Returns all jobs ordered by creation date (newest first), including computed `cronDescription`.")
+    .WithTags("Jobs")
+    .Produces(200);
+
+app.MapGet("/api/jobs/{id:guid}", JobsApi.GetOne)
+    .WithSummary("Get a job by id")
+    .WithTags("Jobs")
+    .Produces(200)
+    .Produces(404);
+
+app.MapGet("/api/cron/describe", JobsApi.DescribeCron)
+    .WithSummary("Validate & describe a cron expression")
+    .WithDescription("Returns a human-readable description, e.g. `*/15 * * * * *` → \"Every 15 seconds\". Use this to preview schedules before saving.")
+    .WithTags("Cron")
+    .Produces(200)
+    .Produces(400);
+
+app.MapPost("/api/jobs", JobsApi.Create)
+    .WithSummary("Create a job")
+    .WithDescription("""
+        Multipart form upload. Fields:
+
+        | Field | Required | Notes |
+        |---|---|---|
+        | `name` | ✅ | Unique display name |
+        | `cron` | ✅ | 6-field cron expression (seconds included) |
+        | `artifact` | ✅ | zip file — publish output of your job project |
+        | `entryFile` | ➖ | Entry file inside the zip (auto-detected if omitted) |
+        | `entryType` | ➖ | `DotnetDll` (default) or `NativeExecutable` |
+        | `entryOS` | ➖ | `win` / `linux` / `osx` — required for NativeExecutable |
+        | `timeZone` | ➖ | IANA id, default `Asia/Jakarta` |
+        | `arguments` | ➖ | Command-line args string |
+        | `environmentVariables` | ➖ | JSON object, e.g. `{"KEY":"value"}` |
+        | `enabled` | ➖ | default `false` |
+        | `timeoutMinutes` | ➖ | Kill the process after N minutes |
+        | `allowConcurrent` | ➖ | (reserved) |
+
+        **Entry types:** `DotnetDll` runs `dotnet <file>.dll` (cross-platform);
+        `NativeExecutable` executes the binary directly (must match host OS).
+        """)
+    .WithTags("Jobs")
+    .Accepts<IFormCollection>("multipart/form-data")
+    .Produces(201)
+    .Produces(400);
+
+app.MapPut("/api/jobs/{id:guid}", JobsApi.Update)
+    .WithSummary("Update a job (partial)")
+    .WithDescription("""
+        Same multipart form as create; only provided fields are applied.
+        Optionally re-upload `artifact` (zip) to replace the binary.
+        Changes take effect immediately: the cron schedule is rescheduled.
+        """)
+    .WithTags("Jobs")
+    .Accepts<IFormCollection>("multipart/form-data")
+    .Produces(200)
+    .Produces(400)
+    .Produces(404);
+
+app.MapDelete("/api/jobs/{id:guid}", JobsApi.Delete)
+    .WithSummary("Delete a job")
+    .WithDescription("Removes the job, its run history, and the extracted artifact. Any in-flight run is cancelled (process killed).")
+    .WithTags("Jobs")
+    .Produces(204)
+    .Produces(404);
+
+app.MapPost("/api/jobs/{id:guid}/enable", (Guid id, SchedulerDbContext db, SchedulerEngine e) => JobsApi.SetEnabled(id, true, db, e))
+    .WithSummary("Enable a job")
+    .WithDescription("Activates the cron schedule. Next occurrence is computed immediately.")
+    .WithTags("Jobs")
+    .Produces(200)
+    .Produces(404);
+
+app.MapPost("/api/jobs/{id:guid}/disable", (Guid id, SchedulerDbContext db, SchedulerEngine e) => JobsApi.SetEnabled(id, false, db, e))
+    .WithSummary("Disable a job")
+    .WithDescription("Deactivates the cron schedule and cancels any in-flight run (process killed).")
+    .WithTags("Jobs")
+    .Produces(200)
+    .Produces(404);
+
+app.MapGet("/api/jobs/{id:guid}/next-occurrences", JobsApi.NextOccurrences)
+    .WithSummary("Preview next scheduled occurrences")
+    .WithDescription("Returns the next N occurrences in UTC, computed in the job's time zone.")
+    .WithTags("Jobs")
+    .Produces(200)
+    .Produces(404);
 
 // ----- Manual run / Runs API -----
-app.MapPost("/api/jobs/{id:guid}/run", RunsApi.RunManually);
-app.MapGet("/api/runs/{runId:guid}", RunsApi.GetRun);
-app.MapPost("/api/runs/{runId:guid}/cancel", RunsApi.CancelRun);
-app.MapGet("/api/runs/{runId:guid}/logs", RunsApi.GetLogs);
-app.MapGet("/api/jobs/{jobId:guid}/runs", RunsApi.GetRuns);
+app.MapPost("/api/jobs/{id:guid}/run", RunsApi.RunManually)
+    .WithSummary("Trigger a manual run")
+    .WithDescription("""
+        Two modes via `?mode=`:
+
+        - `stream` (default) — responds with a **Server-Sent Events** stream.
+          Events: `status` (run state), `stdout` / `stderr` (output lines),
+          `exited` (final: `status=<...> exitCode=<n>`). Stream closes when the process exits.
+        - `async` — returns `202 Accepted` with `{ runId }` immediately.
+          Poll or stream the output via `GET /api/runs/{runId}/logs`.
+
+        **Overlap guard:** if this job already has an active run (cron or manual),
+        returns `409 Conflict` with the active run's id.
+        """)
+    .WithTags("Runs")
+    .Produces(202)
+    .Produces(409)
+    .Produces(404);
+
+app.MapGet("/api/runs/{runId:guid}", RunsApi.GetRun)
+    .WithSummary("Get run details")
+    .WithDescription("Status is one of: `Pending`, `Running`, `Success`, `Failed`, `Timeout`, `Cancelled`.")
+    .WithTags("Runs")
+    .Produces(200)
+    .Produces(404);
+
+app.MapPost("/api/runs/{runId:guid}/cancel", RunsApi.CancelRun)
+    .WithSummary("Cancel an active run")
+    .WithDescription("Kills the process tree. Only works while the run is `Pending` or `Running`.")
+    .WithTags("Runs")
+    .Produces(200)
+    .Produces(400)
+    .Produces(404);
+
+app.MapGet("/api/runs/{runId:guid}/logs", RunsApi.GetLogs)
+    .WithSummary("Get run output (snapshot or live SSE)")
+    .WithDescription("""
+        Dual behavior:
+        - Run **finished** → full log as `text/plain` (use `?tail=N` for last N lines).
+        - Run **live** → SSE stream, same event protocol as the manual run stream.
+        """)
+    .WithTags("Runs")
+    .Produces(200)
+    .Produces(404);
+
+app.MapGet("/api/jobs/{jobId:guid}/runs", RunsApi.GetRuns)
+    .WithSummary("List run history for a job")
+    .WithDescription("Most recent first. Use `?limit=N` (default 50).")
+    .WithTags("Runs")
+    .Produces(200)
+    .Produces(404);
 
 app.Run();

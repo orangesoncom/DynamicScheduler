@@ -5,6 +5,7 @@ Scheduler berbasis .NET yang **dinamis**: tambah/edit/hapus job lewat Web UI ata
 ## Fitur
 
 - ✅ CRUD job via REST API + Razor Pages UI
+- ✅ **Swagger UI + OpenAPI 3.0** di `/swagger` — dokumentasi API lengkap untuk integrasi
 - ✅ Upload artifact zip (hasil `dotnet publish`), entry file `.dll` (cross-platform via `dotnet`) atau native binary
 - ✅ Cron expression dinamis — diedit via API/UI langsung reschedule tanpa restart (pakai [Cronos](https://github.com/HangfireIO/Cronos))
 - ✅ Run manual dengan **SSE streaming** output, atau `mode=async` (balikin `runId`, log bisa dibuka belakangan)
@@ -92,6 +93,9 @@ Atau lewat UI: **+ New Job** → isi form + upload zip.
 > **Catatan entry file**: pilih `DotnetDll` + file `.dll` untuk cross-platform (dijalankan `dotnet SampleJob.dll`). `NativeExecutable` hanya jalan jika binary cocok dengan OS host.
 
 ## API
+
+**📖 Swagger UI tersedia di [`/swagger`](http://localhost:5099/swagger)** — dokumen OpenAPI 3.0 di `/openapi/v1.json`.
+Kalau mau integrasi, jadikan Swagger UI sebagai acuan utama: tiap endpoint ada summary, deskripsi field multipart, contoh event SSE, dan kemungkinan response (200/202/400/404/409).
 
 | Method | Route | Keterangan |
 |---|---|---|

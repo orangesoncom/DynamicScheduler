@@ -1,0 +1,17 @@
+/* Minimal Swagger UI theme to match the Dynamic Scheduler look */
+.topbar { display: none; } /* hide default swagger header — app has its own topbar */
+
+#swagger-ui .opblock-tag {
+    font-weight: 700;
+    font-size: 15px;
+}
+
+#swagger-ui .opblock.opblock-get { border-color: #2563eb; background: #eff6ff; }
+#swagger-ui .opblock.opblock-post { border-color: #059669; background: #ecfdf5; }
+#swagger-ui .opblock.opblock-put { border-color: #d97706; background: #fffbeb; }
+#swagger-ui .opblock.opblock-delete { border-color: #dc2626; background: #fef2f2; }
+
+#swagger-ui .info .title {
+    font-family: 'Inter', system-ui, sans-serif;
+    font-weight: 700;
+}
