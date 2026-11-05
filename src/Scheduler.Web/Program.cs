@@ -65,6 +65,14 @@ using (var scope = app.Services.CreateScope())
     if (dbProvider == Scheduler.Data.DatabaseProvider.Sqlite)
         Directory.CreateDirectory(Path.GetDirectoryName(dbConnection)!);
     await db.Database.MigrateAsync();
+
+    // Early visibility: JavaJar jobs on a host without java would fail at run time
+    if (await db.Jobs.AsNoTracking().AnyAsync(j => j.EntryType == Scheduler.Data.Entities.EntryType.JavaJar)
+        && !Scheduler.Core.Execution.ProcessRunner.IsJavaAvailable())
+    {
+        var logger = app.Services.GetRequiredService<ILogger<Program>>();
+        logger.LogWarning("This host hosts JavaJar jobs but no java runtime was found (set JAVA_HOME or add java to PATH) — those runs will fail until java is available");
+    }
 }
 
 if (!app.Environment.IsDevelopment())
@@ -126,6 +134,7 @@ app.MapPost("/api/jobs", JobsApi.Create)
         | `allowConcurrent` | ➖ | (reserved) |
 
         **Entry types:** `DotnetDll` runs `dotnet <file>.dll` (cross-platform);
+        `JavaJar` runs `java -jar <file>.jar` (cross-platform, needs `JAVA_HOME` or `java` on PATH);
         `NativeExecutable` executes the binary directly (must match host OS).
         """)
     .WithTags("Jobs")

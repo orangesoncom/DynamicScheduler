@@ -90,7 +90,7 @@ curl -X POST http://localhost:5099/api/jobs \
 
 Atau lewat UI: **+ New Job** → isi form + upload zip.
 
-> **Catatan entry file**: pilih `DotnetDll` + file `.dll` untuk cross-platform (dijalankan `dotnet SampleJob.dll`). `NativeExecutable` hanya jalan jika binary cocok dengan OS host.
+> **Catatan entry file**: pilih `DotnetDll` + file `.dll` untuk cross-platform (dijalankan `dotnet SampleJob.dll`), atau `JavaJar` + file `.jar` untuk job Java (dijalankan `java -jar`, butuh `JAVA_HOME`/`java` di PATH). `NativeExecutable` hanya jalan jika binary cocok dengan OS host.
 
 ## API
 

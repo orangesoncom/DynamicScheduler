@@ -102,6 +102,9 @@ public static class JobsApi
         if (job.EntryType == EntryType.DotnetDll && !job.EntryFileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
             return Results.BadRequest(new { error = "EntryType DotnetDll requires a .dll entry file." });
 
+        if (job.EntryType == EntryType.JavaJar && !job.EntryFileName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
+            return Results.BadRequest(new { error = "EntryType JavaJar requires a .jar entry file." });
+
         db.Jobs.Add(job);
         await db.SaveChangesAsync();
 
@@ -294,7 +297,7 @@ public static class JobsApi
         if (form.ContainsKey("entryType"))
         {
             if (!Enum.TryParse<EntryType>(form["entryType"].ToString(), ignoreCase: true, out var entryType))
-                return (false, "entryType must be 'DotnetDll' or 'NativeExecutable'", null);
+                return (false, "entryType must be 'DotnetDll', 'JavaJar', or 'NativeExecutable'", null);
             job.EntryType = entryType;
         }
 

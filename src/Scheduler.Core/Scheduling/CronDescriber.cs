@@ -26,6 +26,10 @@ public static class CronDescriber
         var fields = expression.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (fields.Length != 6) return Fallback(expression);
 
+        // Normalize Quartz-style '?' placeholders (valid only in day-of-month / day-of-week,
+        // semantically equal to '*') so all pattern matching below works uniformly.
+        fields = fields.Select((f, i) => f == "?" && i is 3 or 5 ? "*" : f).ToArray();
+
         var (sec, min, hour, dom, month, dow) = (fields[0], fields[1], fields[2], fields[3], fields[4], fields[5]);
 
         try

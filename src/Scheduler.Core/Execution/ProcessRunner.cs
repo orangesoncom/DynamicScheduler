@@ -153,6 +153,7 @@ public class ProcessRunner
         return job.EntryType switch
         {
             EntryType.DotnetDll => (ResolveDotNet(), $"{QuoteIfNeeded(entryFullPath)} {args}"),
+            EntryType.JavaJar => (ResolveJava(), $"-jar {QuoteIfNeeded(entryFullPath)} {args}"),
             EntryType.NativeExecutable => (entryFullPath, args),
             _ => (null, string.Empty)
         };
@@ -170,6 +171,42 @@ public class ProcessRunner
             if (File.Exists(candidate)) return _dotnetPath = candidate;
         }
         return _dotnetPath = OperatingSystem.IsWindows() ? "dotnet" : "dotnet";
+    }
+
+    private static string? _javaPath;
+    private static string ResolveJava()
+    {
+        if (_javaPath is not null) return _javaPath;
+        // Prefer JAVA_HOME, fall back to PATH lookup
+        var home = Environment.GetEnvironmentVariable("JAVA_HOME");
+        if (!string.IsNullOrEmpty(home))
+        {
+            var candidate = Path.Combine(home, "bin", OperatingSystem.IsWindows() ? "java.exe" : "java");
+            if (File.Exists(candidate)) return _javaPath = candidate;
+        }
+        return _javaPath = "java"; // rely on PATH; a missing java surfaces as a clear run error
+    }
+
+    /// <summary>Whether a java executable can be located on this host (JAVA_HOME or PATH).</summary>
+    public static bool IsJavaAvailable()
+    {
+        if (_javaPath is not null && _javaPath != "java") return true;
+        var home = Environment.GetEnvironmentVariable("JAVA_HOME");
+        if (!string.IsNullOrEmpty(home) && File.Exists(Path.Combine(home, "bin", OperatingSystem.IsWindows() ? "java.exe" : "java")))
+            return true;
+        try
+        {
+            using var probe = Process.Start(new ProcessStartInfo("java", "-version")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true, // java -version prints to stderr
+                RedirectStandardOutput = true
+            });
+            probe?.WaitForExit(5000);
+            return probe?.ExitCode == 0;
+        }
+        catch { return false; }
     }
 
     private static string QuoteIfNeeded(string arg) =>

@@ -5,7 +5,8 @@ namespace Scheduler.Data.Entities;
 public enum EntryType
 {
     DotnetDll = 0,
-    NativeExecutable = 1
+    NativeExecutable = 1,
+    JavaJar = 2
 }
 
 public enum TriggerType
