@@ -28,7 +28,7 @@ public class ProcessRunner
 
     public async Task<ProcessRunResult> ExecuteAsync(Job job, JobRun run, CancellationToken ct)
     {
-        var (fileName, arguments) = ResolveCommand(job);
+        var (fileName, argv) = ResolveCommand(job);
         if (fileName is null)
         {
             return new ProcessRunResult(null, RunStatus.Failed, $"Cannot resolve executable for entry '{job.EntryFileName}' (EntryType={job.EntryType}).");
@@ -37,7 +37,8 @@ public class ProcessRunner
         var psi = new ProcessStartInfo
         {
             FileName = fileName,
-            Arguments = arguments,
+            // ArgumentList passes each argument as a separate native argv entry —
+            // no shell-style re-parsing, so values with spaces/semicolons/quotes arrive intact.
             WorkingDirectory = _options.BasePath is { Length: > 0 }
                 ? Path.Combine(_options.BasePath, "data", "artifacts", job.ArtifactPath)
                 : Path.Combine("data", "artifacts", job.ArtifactPath),
@@ -48,6 +49,7 @@ public class ProcessRunner
             StandardOutputEncoding = System.Text.Encoding.UTF8,
             StandardErrorEncoding = System.Text.Encoding.UTF8
         };
+        foreach (var a in argv) psi.ArgumentList.Add(a);
 
         foreach (var (k, v) in job.GetEnv())
             psi.Environment[k] = v;
@@ -58,7 +60,7 @@ public class ProcessRunner
         psi.Environment["SCHEDULER_JOB_ID"] = job.Id.ToString();
         psi.Environment["SCHEDULER_RUN_ID"] = run.Id.ToString();
 
-        _logger.LogInformation("Starting job {Job} run {Run}: {File} {Args}", job.Name, run.Id, fileName, arguments);
+        _logger.LogInformation("Starting job {Job} run {Run}: {File} {Args}", job.Name, run.Id, fileName, string.Join(' ', argv.Select(QuoteForLog)));
 
         var process = new Process { StartInfo = psi };
         try
@@ -141,21 +143,23 @@ public class ProcessRunner
         }
     }
 
-    private (string? FileName, string Arguments) ResolveCommand(Job job)
+    /// <summary>Resolve executable + argument list for the job's entry point.
+    /// Returns null FileName when the artifact/entry file does not exist.</summary>
+    private (string? FileName, List<string> Argv) ResolveCommand(Job job)
     {
         var entryFullPath = Path.GetFullPath(Path.Combine(_options.BasePath, "data", "artifacts", job.ArtifactPath, job.EntryFileName));
         if (!File.Exists(entryFullPath))
-            return (null, string.Empty);
+            return (null, new List<string>());
 
-        var argv = job.GetArgv();
-        var args = string.Join(" ", argv.Select(QuoteIfNeeded));
+        var argv = job.GetArgv(); // already parsed: quotes handled, spaces inside values preserved
 
         return job.EntryType switch
         {
-            EntryType.DotnetDll => (ResolveDotNet(), $"{QuoteIfNeeded(entryFullPath)} {args}"),
-            EntryType.JavaJar => (ResolveJava(), $"-jar {QuoteIfNeeded(entryFullPath)} {args}"),
-            EntryType.NativeExecutable => (entryFullPath, args),
-            _ => (null, string.Empty)
+            // argv[0] is the dll/jar path; user args follow as separate entries (no re-quoting!)
+            EntryType.DotnetDll => (ResolveDotNet(), new List<string> { entryFullPath }.Concat(argv).ToList()),
+            EntryType.JavaJar => (ResolveJava(), new List<string> { "-jar", entryFullPath }.Concat(argv).ToList()),
+            EntryType.NativeExecutable => (entryFullPath, argv.ToList()),
+            _ => (null, new List<string>())
         };
     }
 
@@ -209,8 +213,9 @@ public class ProcessRunner
         catch { return false; }
     }
 
-    private static string QuoteIfNeeded(string arg) =>
-        arg.Contains(' ') || arg.Contains('"') ? $"\"{arg.Replace("\"", "\\\"")}\"" : arg;
+    /// <summary>Log display only — quotes args containing spaces so the command line is readable.</summary>
+    private static string QuoteForLog(string arg) =>
+        arg.Contains(' ') ? $"\"{arg}\"" : arg;
 
     private static void KillTree(Process process)
     {

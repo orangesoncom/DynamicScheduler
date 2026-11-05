@@ -9,6 +9,9 @@
 //   --duration=NN   run for NN seconds (default 10)
 //   --interval=NN   heartbeat interval in seconds (default 1)
 //   --tag=XYZ       arbitrary value echoed in every heartbeat
+//   --connection-string=CS  override "connection string" demo (config-over-argument pattern:
+//                   values with spaces work when the job field uses quotes, e.g.
+//                   --connection-string="Server=B; Database=db; ..." )
 //   --fail          exit with code 1 at the end
 //   --exit=NN       exit with a custom code at the end
 //   --crash         throw an unhandled exception mid-run
@@ -21,12 +24,14 @@ var tag = "";
 var fail = false;
 var crash = false;
 var exitCode = 0;
+var connectionString = ""; // in a real job: override appsettings.json when provided
 
 foreach (var arg in args)
 {
     if (arg.StartsWith("--duration=")) duration = int.Parse(arg["--duration=".Length..], CultureInfo.InvariantCulture);
     else if (arg.StartsWith("--interval=")) interval = int.Parse(arg["--interval=".Length..], CultureInfo.InvariantCulture);
     else if (arg.StartsWith("--tag=")) tag = arg["--tag=".Length..];
+    else if (arg.StartsWith("--connection-string=")) connectionString = arg["--connection-string=".Length..];
     else if (arg == "--fail") { fail = true; }
     else if (arg.StartsWith("--exit=")) exitCode = int.Parse(arg["--exit=".Length..], CultureInfo.InvariantCulture);
     else if (arg == "--crash") crash = true;
@@ -36,6 +41,21 @@ foreach (var arg in args)
 Console.WriteLine($"=== SampleJob started at {DateTime.Now:O} (tz={TimeZoneInfo.Local.Id}) ===");
 Console.WriteLine($"[args] received {args.Length} argument(s): [{string.Join(", ", args)}]");
 Console.WriteLine($"[args] duration={duration}s interval={interval}s tag='{tag}' fail={fail} crash={crash}");
+
+// Config-over-argument pattern: argument beats baked-in config (appsettings.json).
+// In a real job you would pass this to your DbContextOptionsBuilder / ADO provider.
+Console.WriteLine(string.IsNullOrEmpty(connectionString)
+    ? "[config] using baked-in appsettings.json connection (argument not provided)"
+    : $"[config] connection string OVERRIDDEN via argument -> {MaskPassword(connectionString)}");
+
+// Mask anything that looks like a password so secrets don't land in scheduler logs.
+static string MaskPassword(string cs)
+{
+    var idx = cs.IndexOf("password=", StringComparison.OrdinalIgnoreCase);
+    if (idx < 0) return cs;
+    var end = cs.IndexOf(';', idx);
+    return cs[..(idx + "password=".Length)] + "***" + (end >= 0 ? cs[end..] : "");
+}
 
 var heartbeats = 0;
 var total = (int)Math.Ceiling(duration / (double)interval);

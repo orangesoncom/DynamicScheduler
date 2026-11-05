@@ -82,23 +82,43 @@ public class Job
             .ToString("yyyy-MM-dd HH:mm:ss");
 
 
-    /// <summary>Split Arguments string into argv-like array (supports quoted args).</summary>
+    /// <summary>
+    /// Split Arguments string into an argv-like array.
+    /// Supports double-quoted values (spaces preserved), single-quoted values, and
+    /// escaped quotes (\" or \') kept as literal characters. This is NOT shell parsing:
+    /// no variable expansion, no pipes, no command chaining.
+    /// </summary>
     public string[] GetArgv()
     {
         if (string.IsNullOrWhiteSpace(Arguments)) return Array.Empty<string>();
         var argv = new List<string>();
         var sb = new System.Text.StringBuilder();
-        bool inQuote = false;
-        foreach (var c in Arguments)
+        char? quote = null;
+        for (var i = 0; i < Arguments.Length; i++)
         {
-            if (c == '"') { inQuote = !inQuote; continue; }
-            if (!inQuote && char.IsWhiteSpace(c))
+            var c = Arguments[i];
+
+            // Backslash before a quote char = escaped, keep the quote literally
+            if (c == '\\' && i + 1 < Arguments.Length && (Arguments[i + 1] == '"' || Arguments[i + 1] == '\''))
+            {
+                sb.Append(Arguments[++i]);
+                continue;
+            }
+
+            // Open / close a quoted section (spaces inside are preserved)
+            if (quote is null && (c == '"' || c == '\'')) { quote = c; continue; }
+            if (quote == c) { quote = null; continue; }
+
+            // Unquoted whitespace = argument separator
+            if (quote is null && char.IsWhiteSpace(c))
             {
                 if (sb.Length > 0) { argv.Add(sb.ToString()); sb.Clear(); }
                 continue;
             }
+
             sb.Append(c);
         }
+        // Unclosed quote: keep the trailing content rather than dropping it
         if (sb.Length > 0) argv.Add(sb.ToString());
         return argv.ToArray();
     }
