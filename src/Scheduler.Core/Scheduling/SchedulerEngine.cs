@@ -11,10 +11,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Scheduler.Core.Scheduling;
 
 /// <summary>
-/// The dynamic scheduler engine.
-/// - One timer per enabled job (timers are independent => different jobs run in PARALLEL).
-/// - Serial-per-job: a new run (cron or manual) is rejected/skipped while the same job still has an active run.
-/// - Dynamic: jobs can be added/edited/disabled at runtime without restarting.
+/// Engine scheduler dinamis.
+/// - Satu timer per job yang enabled (timer-nya independen => job beda jalan PARALEL).
+/// - Serial-per-job: run baru (cron maupun manual) ditolak/di-skip selama job yang sama masih punya run aktif.
+/// - Dinamis: job bisa ditambah/diedit/di-disable pas runtime tanpa restart.
 /// </summary>
 public class SchedulerEngine : IDisposable
 {
@@ -49,12 +49,13 @@ public class SchedulerEngine : IDisposable
         _loggerFactory = loggerFactory;
     }
 
-    // ============ Lifecycle ============
+    // ============ Siklus hidup ============
 
     public async Task StartAsync()
     {
-        // Orphan cleanup: runs left "Running/Pending" in the DB are dead — their processes
-        // died with the previous scheduler instance. Mark them so status/log views stay honest.
+        // Bersihin orphan: run yang nyangkut "Running/Pending" di DB udah pasti mati —
+        // prosesnya ikut mati bareng instance scheduler sebelumnya. Ditandain biar
+        // tampilan status/log tetap jujur.
         using (var scope = _scopeFactory.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<SchedulerDbContext>();
@@ -88,17 +89,17 @@ public class SchedulerEngine : IDisposable
         foreach (var cts in _runCts.Values) cts.Cancel();
     }
 
-    // ============ Dynamic scheduling ============
+    // ============ Scheduling dinamis ============
 
-    /// <summary>(Re)schedule a job — cancels the old timer, computes the next occurrence and arms a new one.
-    /// Called on startup, on create/edit/enable, and after each run finishes.</summary>
+    /// <summary>(Re)schedule sebuah job — batalin timer lama, hitung occurrence berikutnya, pasang yang baru.
+    /// Dipanggil saat startup, create/edit/enable, dan setiap kali sebuah run selesai.</summary>
     public void ScheduleJob(Guid jobId, string reason)
     {
         var timer = _timers.AddOrUpdate(jobId,
             _ => new JobTimer { JobId = jobId },
             (_, existing) => { existing.Generation++; return existing; });
 
-        // Capture generation to detect stale callbacks
+        // Simpen generation buat deteksi callback yang udah basi
         var generation = timer.Generation;
         timer.Timer?.Dispose();
 
@@ -120,7 +121,7 @@ public class SchedulerEngine : IDisposable
             return;
         }
 
-        // Persist next run for display
+        // Persist next run buat tampilan
         job.NextRunAt = next;
         db.Jobs.Where(j => j.Id == jobId).ExecuteUpdate(s => s.SetProperty(j => j.NextRunAt, next));
 
@@ -141,13 +142,13 @@ public class SchedulerEngine : IDisposable
 
     private void OnTimerTick(Guid jobId, int generation)
     {
-        // Ignore stale ticks from a cancelled generation
+        // Abaikan tick basi dari generation yang udah di-cancel
         if (!_timers.TryGetValue(jobId, out var timer) || timer.Generation != generation)
             return;
 
-        // Fire and forget — the run itself is fully async so other jobs/timers are never blocked.
-        // Safety net: an unhandled failure in the tick (DB hiccup, unexpected throw) is logged and
-        // the schedule is re-armed in `finally`, so one bad tick can never silently kill a job.
+        // Fire and forget — run-nya full async jadi job/timer lain gak pernah keblokir.
+        // Safety net: kegagalan yang gak ke-handle di tick (DB ngadat, throw aneh) di-log dan
+        // jadwal di-re-arm di `finally`, jadi satu tick jelek gak akan matiin job secara diam-diam.
         _ = Task.Run(async () =>
         {
             try
@@ -166,14 +167,14 @@ public class SchedulerEngine : IDisposable
     }
 
     /// <summary>
-    /// Re-arms the job's timer after a cron tick, unless a newer generation was scheduled meanwhile.
-    /// Runs from the tick's `finally` — guaranteed even when the tick itself failed.
-    /// Missed ticks are skipped, not queued (re-arm computes the next occurrence from NOW).
+    /// Re-arm timer job setelah cron tick, kecuali ada generation yang lebih baru ke-pasang di sela-sela.
+    /// Jalan dari `finally` milik tick — dijamin jalan walau tick-nya sendiri gagal.
+    /// Tick yang kelewat di-skip, bukan masuk antrian (re-arm ngehitung occurrence berikutnya dari NOW).
     /// </summary>
     private void TryRearm(Guid jobId, int generation)
     {
         if (!_timers.TryGetValue(jobId, out var t) || t.Generation != generation)
-            return; // superseded by a newer ScheduleJob — nothing to do
+            return; // udah digantikan ScheduleJob yang lebih baru — gak ada yang perlu dilakuin
 
         try
         {
@@ -181,8 +182,8 @@ public class SchedulerEngine : IDisposable
         }
         catch (Exception ex)
         {
-            // Last resort: keep the timer entry so the job is still re-armed on next
-            // startup / enable / edit. Never let this throw into the background task.
+            // Usaha terakhir: biarin entry timer tetep ada biar job tetap ke-re-arm di
+            // startup/enable/edit berikutnya. Jangan pernah lempar throw ke background task.
             _logger.LogError(ex, "Failed to re-arm schedule for job {JobId} after tick", jobId);
         }
     }
@@ -198,7 +199,7 @@ public class SchedulerEngine : IDisposable
             return;
         }
 
-        // Serial-per-job: skip if this same job still has an active run.
+        // Serial-per-job: skip kalau job yang sama masih punya run aktif.
         var active = _registry.GetActiveRun(jobId);
         if (active is not null)
         {
@@ -212,17 +213,17 @@ public class SchedulerEngine : IDisposable
             await StartRunAsync(job, TriggerType.Cron);
         }
 
-        // Re-arm happens in the caller's `finally` (TryRearm) — guaranteed even if
-        // the run start or the DB access above throws. Missed ticks are skipped,
-        // not queued: the next occurrence is computed from NOW.
+        // Re-arm jalan di `finally` milik pemanggil (TryRearm) — dijamin jalan walau
+        // StartRunAsync atau akses DB di atas throw. Tick yang kelewat di-skip,
+        // bukan masuk antrian: occurrence berikutnya dihitung dari NOW.
     }
 
-    // ============ Run execution ============
+    // ============ Eksekusi run ============
 
     /// <summary>
-    /// Starts a run for a job. Throws <see cref="JobRunningException"/> when the same job
-    /// already has an active run (overlap guard — applies to cron AND manual triggers alike).
-    /// Jobs are independent: another job running does NOT block this one.
+    /// Mulai sebuah run untuk job. Lempar <see cref="JobRunningException"/> kalau job yang sama
+    /// udah punya run aktif (overlap guard — berlaku buat trigger cron DAN manual).
+    /// Job itu independen: job lain yang lagi jalan gak akan keblokir.
     /// </summary>
     public async Task<JobRun> StartRunAsync(Job job, TriggerType trigger)
     {
@@ -231,7 +232,7 @@ public class SchedulerEngine : IDisposable
             throw new JobRunningException(job.Id, active);
 
         var runId = Guid.NewGuid();
-        // Atomic in-memory claim (second guard against cron tick + manual request racing)
+        // Klaim in-memory atomik (guard kedua lawan race cron tick + request manual)
         var conflict = _registry.TryBeginRun(job.Id, runId, trigger.ToString());
         if (conflict is not null)
             throw new JobRunningException(job.Id, conflict);
@@ -246,7 +247,7 @@ public class SchedulerEngine : IDisposable
             LogFilePath = Path.Combine("data", "logs", $"{runId}.log")
         };
 
-        // Persist run + open the log file
+        // Persist run + buka file log-nya
         Directory.CreateDirectory(Path.GetDirectoryName(run.LogFilePath)!);
         var cts = new CancellationTokenSource();
         _runCts[runId] = cts;
@@ -300,14 +301,14 @@ public class SchedulerEngine : IDisposable
             }
             finally
             {
-                // Cleanup must never throw out of this background task — a throw here
-                // would leak the overlap-guard slot (job could never run again on
-                // this instance) and surface as an unobserved task exception.
+                // Cleanup gak boleh pernah ngelempar throw keluar dari background task ini —
+                // throw di sini bakal bocorin slot overlap-guard (job gak bisa jalan lagi
+                // di instance ini) dan muncul sebagai unobserved task exception.
                 try
                 {
                     _runCts.TryRemove(runId, out _);
                     cts.Dispose();
-                    _registry.EndRun(job.Id, runId); // free the slot; job can run again
+                    _registry.EndRun(job.Id, runId); // bebasin slotnya; job bisa jalan lagi
                 }
                 catch (Exception cleanupEx)
                 {
@@ -329,7 +330,7 @@ public class SchedulerEngine : IDisposable
         return false;
     }
 
-    /// <summary>Cancels the active run of a job (if any). Used when a job is disabled/deleted mid-run.</summary>
+    /// <summary>Cancel run aktif dari sebuah job (kalau ada). Dipakai pas job di-disable/di-delete di tengah jalan.</summary>
     public bool TryCancelActiveRun(Guid jobId)
     {
         var active = _registry.GetActiveRun(jobId);
@@ -340,11 +341,11 @@ public class SchedulerEngine : IDisposable
 
     public RunRegistry Registry => _registry;
 
-    // ============ Helpers ============
+    // ============ Helper ============
 
     private void PublishLog(Guid jobId, string message)
     {
-        // Best-effort: publish a scheduler note to the active run's stream (skip message)
+        // Best-effort: publish catatan scheduler ke stream run aktif (pesan skip)
         var active = _registry.GetActiveRun(jobId);
         if (active is not null)
             _registry.Publish(active.RunId, new RunEvent(active.RunId, RunEventType.Log, message));
@@ -358,9 +359,9 @@ public class SchedulerEngine : IDisposable
             var expr = CronExpression.Parse(cronExpression, CronFormat.IncludeSeconds);
             var tz = ResolveTimeZone(timeZoneId);
             var now = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc);
-            // NOTE: GetNextOccurrence(fromUtc, zone) already returns the *final UTC instant* —
-            // it converts internally from the zone's local time back to UTC. Do NOT convert again;
-            // a second conversion shifts the result by the zone offset (busy-loop bug).
+            // PENTING: GetNextOccurrence(fromUtc, zone) udah return *instant UTC final* —
+            // dia konversi internal dari local time zona balik ke UTC. JANGAN konversi lagi;
+            // konversi kedua bakal geser hasilnya sebanyak offset zona (bug busy-loop).
             return expr.GetNextOccurrence(now, tz);
         }
         catch (CronFormatException)
@@ -380,7 +381,7 @@ public class SchedulerEngine : IDisposable
         try { return TimeZoneInfo.FindSystemTimeZoneById(timeZoneId); }
         catch (TimeZoneNotFoundException)
         {
-            // Windows-style ID on Linux or vice versa — try the other convention
+            // ID gaya Windows di Linux atau sebaliknya — coba konvensi satunya
             try { return TimeZoneInfo.FindSystemTimeZoneById(timeZoneId.Replace(" ", "_")); }
             catch { return TimeZoneInfo.Utc; }
         }

@@ -1,8 +1,8 @@
 namespace Scheduler.Core;
 
-/// <summary>Base path under which data/ (artifacts, logs, db) lives. Set by the host app at startup.</summary>
+/// <summary>Path dasar tempat folder data/ (artifacts, logs, db) hidup. Di-set host app pas startup.</summary>
 public class SchedulerOptions
 {
-    /// <summary>Defaults to AppContext.BaseDirectory when not configured.</summary>
+    /// <summary>Default ke AppContext.BaseDirectory kalau gak dikonfigurasi.</summary>
     public string BasePath { get; set; } = AppContext.BaseDirectory;
 }

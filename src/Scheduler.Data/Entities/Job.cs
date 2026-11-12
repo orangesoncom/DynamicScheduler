@@ -33,14 +33,14 @@ public class Job
     public string TimeZoneId { get; set; } = "Asia/Jakarta";
 
     // Artifact
-    public string ArtifactPath { get; set; } = string.Empty;   // relative to artifacts root, e.g. "{jobId}"
-    public string EntryFileName { get; set; } = string.Empty;  // e.g. "SampleJob.dll" or "SampleJob"
+    public string ArtifactPath { get; set; } = string.Empty;   // relatif ke folder artifacts, mis. "{jobId}"
+    public string EntryFileName { get; set; } = string.Empty;  // mis. "SampleJob.dll" atau "SampleJob"
     public EntryType EntryType { get; set; } = EntryType.DotnetDll;
-    public string? EntryOS { get; set; }                       // win | linux | osx (NativeExecutable only)
+    public string? EntryOS { get; set; }                       // win | linux | osx (cuma buat NativeExecutable)
 
-    // Execution
-    public string Arguments { get; set; } = string.Empty;      // raw command-line style args string
-    public string EnvironmentVariables { get; set; } = "{}";   // JSON object
+    // Eksekusi
+    public string Arguments { get; set; } = string.Empty;      // string args gaya command-line mentah
+    public string EnvironmentVariables { get; set; } = "{}";   // object JSON
     public bool AllowConcurrent { get; set; } = false;
     public bool Enabled { get; set; } = true;
     public int? TimeoutMinutes { get; set; }
@@ -52,7 +52,7 @@ public class Job
     [System.Text.Json.Serialization.JsonIgnore]
     public List<JobRun> Runs { get; set; } = new();
 
-    /// <summary>Parsed environment variables.</summary>
+    /// <summary>Environment variables yang udah ke-parse.</summary>
     public Dictionary<string, string> GetEnv()
     {
         if (string.IsNullOrWhiteSpace(EnvironmentVariables)) return new();
@@ -76,17 +76,17 @@ public class Job
         }
     }
 
-    /// <summary>Formats a UTC timestamp in this job's timezone, e.g. "2026-11-04 16:30:05 +07".</summary>
+    /// <summary>Format timestamp UTC ke timezone job ini, mis. "2026-11-04 16:30:05 +07".</summary>
     public string FormatTime(DateTime utc) =>
         TimeZoneInfo.ConvertTime(DateTime.SpecifyKind(utc, DateTimeKind.Utc), GetTimeZone())
             .ToString("yyyy-MM-dd HH:mm:ss");
 
 
     /// <summary>
-    /// Split Arguments string into an argv-like array.
-    /// Supports double-quoted values (spaces preserved), single-quoted values, and
-    /// escaped quotes (\" or \') kept as literal characters. This is NOT shell parsing:
-    /// no variable expansion, no pipes, no command chaining.
+    /// Pecah string Arguments jadi array ala argv.
+    /// Support value yang dibungkus kutip ganda (spasi aman), kutip tunggal, dan
+    /// kutip yang di-escape (\" atau \') dianggep karakter biasa. INI BUKAN parsing shell:
+    /// gak ada variable expansion, gak ada pipe, gak ada command chaining.
     /// </summary>
     public string[] GetArgv()
     {
@@ -98,18 +98,18 @@ public class Job
         {
             var c = Arguments[i];
 
-            // Backslash before a quote char = escaped, keep the quote literally
+            // Backslash sebelum kutip = escaped, simpen kutipnya apa adanya
             if (c == '\\' && i + 1 < Arguments.Length && (Arguments[i + 1] == '"' || Arguments[i + 1] == '\''))
             {
                 sb.Append(Arguments[++i]);
                 continue;
             }
 
-            // Open / close a quoted section (spaces inside are preserved)
+            // Buka / tutup bagian yang dikutip (spasi di dalamnya dijaga utuh)
             if (quote is null && (c == '"' || c == '\'')) { quote = c; continue; }
             if (quote == c) { quote = null; continue; }
 
-            // Unquoted whitespace = argument separator
+            // Spasi di luar kutip = pemisah argumen
             if (quote is null && char.IsWhiteSpace(c))
             {
                 if (sb.Length > 0) { argv.Add(sb.ToString()); sb.Clear(); }
@@ -118,7 +118,7 @@ public class Job
 
             sb.Append(c);
         }
-        // Unclosed quote: keep the trailing content rather than dropping it
+        // Kutip gak ketutup: simpen sisanya aja daripada dibuang
         if (sb.Length > 0) argv.Add(sb.ToString());
         return argv.ToArray();
     }

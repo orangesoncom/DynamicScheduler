@@ -1,20 +1,20 @@
-// SampleJob — a sample console app used to test the Dynamic Scheduler.
+// SampleJob — contoh console app buat testing Dynamic Scheduler.
 //
-// Publish & zip it, then upload to the scheduler:
+// Publish & zip, terus upload ke scheduler:
 //   dotnet publish samples/SampleJob -c Release -o publish/SampleJob
 //   cd publish/SampleJob && zip -r ../../SampleJob.zip .
-// Upload SampleJob.zip with EntryFile=SampleJob.dll, EntryType=DotnetDll.
+// Upload SampleJob.zip dengan EntryFile=SampleJob.dll, EntryType=DotnetDll.
 //
-// Supported arguments:
-//   --duration=NN   run for NN seconds (default 10)
-//   --interval=NN   heartbeat interval in seconds (default 1)
-//   --tag=XYZ       arbitrary value echoed in every heartbeat
-//   --connection-string=CS  override "connection string" demo (config-over-argument pattern:
-//                   values with spaces work when the job field uses quotes, e.g.
+// Argumen yang didukung:
+//   --duration=NN   jalan selama NN detik (default 10)
+//   --interval=NN   interval heartbeat dalam detik (default 1)
+//   --tag=XYZ       value bebas yang di-echo di tiap heartbeat
+//   --connection-string=CS  demo override "connection string" (pola config-over-argument:
+//                   value ber-spasi jalan kalau field job pakai kutip, mis.
 //                   --connection-string="Server=B; Database=db; ..." )
-//   --fail          exit with code 1 at the end
-//   --exit=NN       exit with a custom code at the end
-//   --crash         throw an unhandled exception mid-run
+//   --fail          exit dengan code 1 di akhir
+//   --exit=NN       exit dengan code custom di akhir
+//   --crash         lempar exception gak ke-handle di tengah jalan
 
 using System.Globalization;
 
@@ -24,7 +24,7 @@ var tag = "";
 var fail = false;
 var crash = false;
 var exitCode = 0;
-var connectionString = ""; // in a real job: override appsettings.json when provided
+var connectionString = ""; // di job asli: override appsettings.json kalau argumennya dikirim
 
 foreach (var arg in args)
 {
@@ -42,13 +42,13 @@ Console.WriteLine($"=== SampleJob started at {DateTime.Now:O} (tz={TimeZoneInfo.
 Console.WriteLine($"[args] received {args.Length} argument(s): [{string.Join(", ", args)}]");
 Console.WriteLine($"[args] duration={duration}s interval={interval}s tag='{tag}' fail={fail} crash={crash}");
 
-// Config-over-argument pattern: argument beats baked-in config (appsettings.json).
-// In a real job you would pass this to your DbContextOptionsBuilder / ADO provider.
+// Pola config-over-argument: argumen menang over config bawaan (appsettings.json).
+// Di job asli, value ini lo pass ke DbContextOptionsBuilder / provider ADO lu.
 Console.WriteLine(string.IsNullOrEmpty(connectionString)
-    ? "[config] using baked-in appsettings.json connection (argument not provided)"
-    : $"[config] connection string OVERRIDDEN via argument -> {MaskPassword(connectionString)}");
+    ? "[config] pake connection bawaan appsettings.json (argumen gak dikirim)"
+    : $"[config] connection string DI-OVERRIDE lewat argumen -> {MaskPassword(connectionString)}");
 
-// Mask anything that looks like a password so secrets don't land in scheduler logs.
+// Mask apa pun yang keliatan kayak password biar secret gak nyangkut di log scheduler.
 static string MaskPassword(string cs)
 {
     var idx = cs.IndexOf("password=", StringComparison.OrdinalIgnoreCase);

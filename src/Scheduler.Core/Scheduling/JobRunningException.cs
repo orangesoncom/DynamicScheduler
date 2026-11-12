@@ -2,7 +2,7 @@ using Scheduler.Core.Streaming;
 
 namespace Scheduler.Core.Scheduling;
 
-/// <summary>Thrown when a run is attempted on a job that already has an active run (serial-per-job rule).</summary>
+/// <summary>Dilempar pas ada percobaan run ke job yang masih punya run aktif (aturan serial-per-job).</summary>
 public class JobRunningException : Exception
 {
     public Guid JobId { get; }

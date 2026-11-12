@@ -5,13 +5,13 @@ using Scheduler.Data.Entities;
 
 namespace Scheduler.Core.Execution;
 
-/// <summary>Result of executing a job process.</summary>
+/// <summary>Hasil eksekusi proses job.</summary>
 public record ProcessRunResult(int? ExitCode, RunStatus Status, string? ErrorMessage);
 
 /// <summary>
-/// Executes a job as a separate OS process, streaming stdout/stderr lines
-/// to the log file and to live subscribers via the RunRegistry.
-/// Fully async — multiple jobs can run in parallel; serial-per-job is enforced upstream.
+/// Jalanin job sebagai proses OS terpisah, stream stdout/stderr-nya
+/// ke file log dan ke subscriber live via RunRegistry.
+/// Full async — banyak job bisa jalan paralel; serial-per-job dijaga di lapisan atas.
 /// </summary>
 public class ProcessRunner
 {
@@ -37,8 +37,8 @@ public class ProcessRunner
         var psi = new ProcessStartInfo
         {
             FileName = fileName,
-            // ArgumentList passes each argument as a separate native argv entry —
-            // no shell-style re-parsing, so values with spaces/semicolons/quotes arrive intact.
+            // ArgumentList nge-pass tiap argumen sebagai entri argv native terpisah —
+            // gak ada re-parsing gaya shell, jadi value yang ada spasi/titik-koma/kutip nyampe utuh.
             WorkingDirectory = _options.BasePath is { Length: > 0 }
                 ? Path.Combine(_options.BasePath, "data", "artifacts", job.ArtifactPath)
                 : Path.Combine("data", "artifacts", job.ArtifactPath),
@@ -54,7 +54,7 @@ public class ProcessRunner
         foreach (var (k, v) in job.GetEnv())
             psi.Environment[k] = v;
 
-        // Jobs see the job's timezone as their local time (TZ) and can read it back via TZ_NAME
+        // Job liat timezone job sebagai local time-nya (TZ), bisa dibaca balik via TZ_NAME
         psi.Environment["TZ"] = job.TimeZoneId;
         psi.Environment["SCHEDULER_TIMEZONE"] = job.TimeZoneId;
         psi.Environment["SCHEDULER_JOB_ID"] = job.Id.ToString();
@@ -76,8 +76,8 @@ public class ProcessRunner
         _registry.Publish(run.Id, new RunEvent(run.Id, RunEventType.Started,
             Status: RunStatus.Running.ToString()));
 
-        // Read stdout/stderr concurrently — each line is appended to the log file
-        // and broadcast to live subscribers. Single shared writer + lock => lines never interleave.
+        // Baca stdout/stderr secara paralel — tiap baris di-append ke file log
+        // dan di-broadcast ke subscriber live. Satu writer bersama + lock => baris gak bakal nyempil.
         var logFile = Path.GetFullPath(Path.Combine(_options.BasePath, run.LogFilePath));
         Directory.CreateDirectory(Path.GetDirectoryName(logFile)!);
         await System.IO.File.WriteAllTextAsync(logFile, string.Empty, ct);
@@ -88,7 +88,7 @@ public class ProcessRunner
         var pumpOut = PumpAsync(process.StandardOutput, run.Id, isError: false, logWriter, logLock, ct);
         var pumpErr = PumpAsync(process.StandardError, run.Id, isError: true, logWriter, logLock, ct);
 
-        // Timeout handling
+        // Timeout
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         if (job.TimeoutMinutes is > 0)
             timeoutCts.CancelAfter(TimeSpan.FromMinutes(job.TimeoutMinutes.Value));
@@ -99,7 +99,7 @@ public class ProcessRunner
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            // Timeout fired
+            // Timeout ke-trigger
             _logger.LogWarning("Job {Job} run {Run} timed out, killing process tree", job.Name, run.Id);
             KillTree(process);
             await Task.WhenAll(pumpOut, pumpErr).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
@@ -107,7 +107,7 @@ public class ProcessRunner
         }
         catch (OperationCanceledException)
         {
-            // External cancellation (manual cancel endpoint)
+            // Cancel dari luar (endpoint cancel manual)
             _logger.LogInformation("Job {Job} run {Run} was cancelled, killing process tree", job.Name, run.Id);
             KillTree(process);
             await Task.WhenAll(pumpOut, pumpErr).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
@@ -136,26 +136,26 @@ public class ProcessRunner
                 _registry.Publish(runId, new RunEvent(runId, RunEventType.Log, line, isError));
             }
         }
-        catch (OperationCanceledException) { /* process killed */ }
+        catch (OperationCanceledException) { /* proses di-kill */ }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error pumping output for run {Run}", runId);
         }
     }
 
-    /// <summary>Resolve executable + argument list for the job's entry point.
-    /// Returns null FileName when the artifact/entry file does not exist.</summary>
+    /// <summary>Resolve executable + daftar argumen buat entry point job.
+    /// Return FileName null kalau artifact/entry file-nya gak ada.</summary>
     private (string? FileName, List<string> Argv) ResolveCommand(Job job)
     {
         var entryFullPath = Path.GetFullPath(Path.Combine(_options.BasePath, "data", "artifacts", job.ArtifactPath, job.EntryFileName));
         if (!File.Exists(entryFullPath))
             return (null, new List<string>());
 
-        var argv = job.GetArgv(); // already parsed: quotes handled, spaces inside values preserved
+        var argv = job.GetArgv(); // udah ke-parse: kutip di-handle, spasi di dalam value dijaga
 
         return job.EntryType switch
         {
-            // argv[0] is the dll/jar path; user args follow as separate entries (no re-quoting!)
+            // argv[0] adalah path dll/jar; args user nyusul sebagai entri terpisah (gak di-re-quote!)
             EntryType.DotnetDll => (ResolveDotNet(), new List<string> { entryFullPath }.Concat(argv).ToList()),
             EntryType.JavaJar => (ResolveJava(), new List<string> { "-jar", entryFullPath }.Concat(argv).ToList()),
             EntryType.NativeExecutable => (entryFullPath, argv.ToList()),
@@ -167,7 +167,7 @@ public class ProcessRunner
     private static string ResolveDotNet()
     {
         if (_dotnetPath is not null) return _dotnetPath;
-        // Prefer DOTNET_ROOT, fall back to PATH lookup
+        // Prioritas DOTNET_ROOT, fallback ke lookup PATH
         var root = Environment.GetEnvironmentVariable("DOTNET_ROOT");
         if (!string.IsNullOrEmpty(root))
         {
@@ -181,17 +181,17 @@ public class ProcessRunner
     private static string ResolveJava()
     {
         if (_javaPath is not null) return _javaPath;
-        // Prefer JAVA_HOME, fall back to PATH lookup
+        // Prioritas JAVA_HOME, fallback ke lookup PATH
         var home = Environment.GetEnvironmentVariable("JAVA_HOME");
         if (!string.IsNullOrEmpty(home))
         {
             var candidate = Path.Combine(home, "bin", OperatingSystem.IsWindows() ? "java.exe" : "java");
             if (File.Exists(candidate)) return _javaPath = candidate;
         }
-        return _javaPath = "java"; // rely on PATH; a missing java surfaces as a clear run error
+        return _javaPath = "java"; // andelin PATH; java yang gak ada bakal muncul sebagai error run yang jelas
     }
 
-    /// <summary>Whether a java executable can be located on this host (JAVA_HOME or PATH).</summary>
+    /// <summary>Apakah executable java bisa ditemuin di host ini (JAVA_HOME atau PATH).</summary>
     public static bool IsJavaAvailable()
     {
         if (_javaPath is not null && _javaPath != "java") return true;
@@ -204,7 +204,7 @@ public class ProcessRunner
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                RedirectStandardError = true, // java -version prints to stderr
+                RedirectStandardError = true, // java -version nge-print ke stderr
                 RedirectStandardOutput = true
             });
             probe?.WaitForExit(5000);
@@ -213,7 +213,7 @@ public class ProcessRunner
         catch { return false; }
     }
 
-    /// <summary>Log display only — quotes args containing spaces so the command line is readable.</summary>
+    /// <summary>Cuma buat tampilan log — kasih kutip ke arg yang ada spasinya biar command line-nya kebaca.</summary>
     private static string QuoteForLog(string arg) =>
         arg.Contains(' ') ? $"\"{arg}\"" : arg;
 
@@ -224,7 +224,7 @@ public class ProcessRunner
             if (process.HasExited) return;
             if (OperatingSystem.IsWindows())
             {
-                // taskkill /T kills the whole tree
+                // taskkill /T bunuh satu tree sekaligus
                 using var killer = Process.Start(new ProcessStartInfo
                 {
                     FileName = "taskkill",
@@ -241,7 +241,7 @@ public class ProcessRunner
         }
         catch (Exception)
         {
-            try { if (!process.HasExited) process.Kill(); } catch { /* best effort */ }
+            try { if (!process.HasExited) process.Kill(); } catch { /* usaha terbaik aja */ }
         }
     }
 }

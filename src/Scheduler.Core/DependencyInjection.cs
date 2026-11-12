@@ -19,7 +19,7 @@ public static class DependencyInjection
         return services;
     }}
 
-/// <summary>Bridge so SchedulerEngine can be started via IHostedService after app build.</summary>
+/// <summary>Jembatan biar SchedulerEngine bisa di-start via IHostedService setelah app ke-build.</summary>
 public class SchedulerHostedService : IHostedService
 {
     private readonly SchedulerEngine _engine;

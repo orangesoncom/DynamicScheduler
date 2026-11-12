@@ -2,7 +2,7 @@ using System.IO.Compression;
 
 namespace Scheduler.Web.Api;
 
-/// <summary>Handles zip artifact upload/extraction into data/artifacts/{jobId}.</summary>
+/// <summary>Ngurus upload/ekstraksi artifact zip ke data/artifacts/{jobId}.</summary>
 public static class ArtifactStore
 {
     public static async Task<(string ArtifactPath, string? EntryFile)> ExtractZipAsync(
@@ -27,7 +27,7 @@ public static class ArtifactStore
 
             using var archive = ZipFile.OpenRead(tempZip);
 
-            // Zip-slip protection: ensure every entry stays inside the job dir
+            // Proteksi zip-slip: pastiin tiap entry tetap di dalam folder job
             var jobDirFull = Path.GetFullPath(jobDir);
             foreach (var entry in archive.Entries)
             {
@@ -43,7 +43,7 @@ public static class ArtifactStore
             try { File.Delete(tempZip); } catch { }
         }
 
-        // Make native executables runnable on Linux/macOS
+        // Bikin native executable jadi runnable di Linux/macOS
         if (!OperatingSystem.IsWindows())
         {
             foreach (var file in Directory.EnumerateFiles(jobDir, "*", SearchOption.AllDirectories))
@@ -59,7 +59,7 @@ public static class ArtifactStore
                             UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
                     }
                 }
-                catch { /* best effort on files without unix mode */ }
+                catch { /* usaha terbaik aja buat file yang gak punya unix mode */ }
             }
         }
 

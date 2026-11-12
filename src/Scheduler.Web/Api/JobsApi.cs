@@ -45,7 +45,7 @@ public static class JobsApi
         });
     }
 
-    /// <summary>Describe a cron expression in plain English (validation included).</summary>
+    /// <summary>Jelasin cron expression dalam bahasa manusia (sekalian validasi).</summary>
     public static IResult DescribeCron(string expression)
     {
         if (string.IsNullOrWhiteSpace(expression))
@@ -59,7 +59,7 @@ public static class JobsApi
         });
     }
 
-    /// <summary>Create a job: multipart form with metadata + zip artifact.</summary>
+    /// <summary>Bikin job baru: multipart form berisi metadata + artifact zip.</summary>
     public static async Task<IResult> Create(
         HttpRequest request, SchedulerDbContext db, SchedulerEngine engine,
         IWebHostEnvironment env, ILogger<Program> logger)
@@ -70,11 +70,11 @@ public static class JobsApi
 
         var job = cmd!;
 
-        // Validate cron
+        // Validasi cron
         if (!SchedulerEngine.IsValidCron(job.CronExpression))
             return Results.BadRequest(new { error = $"Invalid cron expression: '{job.CronExpression}'" });
 
-        // Artifact: zip file (optional only if already have artifact path — for create it's required)
+        // Artifact: file zip (optional cuma kalau udah punya artifact path — buat create wajib)
         var zip = form.Files["artifact"];
         if (zip is null || zip.Length == 0)
             return Results.BadRequest(new { error = "Artifact zip file is required (form field 'artifact')." });
@@ -94,7 +94,7 @@ public static class JobsApi
         if (string.IsNullOrEmpty(job.EntryFileName))
             return Results.BadRequest(new { error = "entryFile is required (must exist inside the zip)." });
 
-        // Validate entry file actually exists in the extracted folder
+        // Validasi entry file-nya beneran ada di folder hasil ekstraksi
         var entryFullPath = Path.Combine(env.ContentRootPath, "data", "artifacts", job.ArtifactPath, job.EntryFileName);
         if (!File.Exists(entryFullPath))
             return Results.BadRequest(new { error = $"Entry file '{job.EntryFileName}' not found in artifact." });
@@ -113,7 +113,7 @@ public static class JobsApi
         return Results.Created($"/api/jobs/{job.Id}", job);
     }
 
-    /// <summary>Update job metadata (cron/args/enabled/etc.). Optionally re-upload artifact via multipart.</summary>
+    /// <summary>Update metadata job (cron/args/enabled/dll). Opsional re-upload artifact via multipart.</summary>
     public static async Task<IResult> Update(
         Guid id, HttpRequest request, SchedulerDbContext db, SchedulerEngine engine,
         IWebHostEnvironment env, ILogger<Program> logger)
@@ -125,7 +125,7 @@ public static class JobsApi
         var (ok, error, cmd) = ParseJobForm(form, create: false);
         if (!ok) return Results.BadRequest(new { error });
 
-        // Apply provided fields
+        // Apply field yang dikirim
         if (form.ContainsKey("name") && cmd!.Name is not null) job.Name = cmd.Name;
         if (form.ContainsKey("cron") || form.ContainsKey("cronExpression"))
         {
@@ -144,7 +144,7 @@ public static class JobsApi
         if (!string.IsNullOrWhiteSpace(job.CronExpression) && !SchedulerEngine.IsValidCron(job.CronExpression))
             return Results.BadRequest(new { error = $"Invalid cron expression: '{job.CronExpression}'" });
 
-        // Optional artifact re-upload
+        // Re-upload artifact (opsional)
         var zip = form.Files["artifact"];
         if (zip is not null && zip.Length > 0)
         {
@@ -163,7 +163,7 @@ public static class JobsApi
         job.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
 
-        // Dynamic reschedule
+        // Reschedule dinamis
         if (job.Enabled) engine.ScheduleJob(job.Id, "updated");
         else engine.UnscheduleJob(job.Id);
 
@@ -176,7 +176,7 @@ public static class JobsApi
         if (job is null) return Results.NotFound();
 
         engine.UnscheduleJob(id);
-        // Cancel in-flight run so the process dies with the job
+        // Cancel run yang lagi jalan biar prosesnya mati bareng job-nya
         engine.TryCancelActiveRun(id);
         db.Jobs.Remove(job);
         await db.SaveChangesAsync();
@@ -204,7 +204,7 @@ public static class JobsApi
         else
         {
             engine.UnscheduleJob(id);
-            // Cancel in-flight run too — a disabled job must not keep running
+            // Cancel run yang jalan juga — job yang di-disable gak boleh masih ngejalanin proses
             engine.TryCancelActiveRun(id);
         }
 
@@ -252,7 +252,7 @@ public static class JobsApi
             job.Name = name;
         }
 
-        // Cron: accepted on create AND update (field name 'cron' or 'cronExpression')
+        // Cron: diterima di create DAN update (nama field 'cron' atau 'cronExpression')
         if (form.ContainsKey("cron") || form.ContainsKey("cronExpression"))
         {
             var cron = Get("cron", "cronExpression");
@@ -260,7 +260,7 @@ public static class JobsApi
             job.CronExpression = cron;
         }
 
-        // Time zone: default Asia/Jakarta; validate IANA id when provided
+        // Time zone: default Asia/Jakarta; validasi IANA id kalau dikirim
         if ((form.ContainsKey("timeZone") || form.ContainsKey("timeZoneId")) && !string.IsNullOrWhiteSpace(Get("timeZone", "timeZoneId")))
         {
             var tz = Get("timeZone", "timeZoneId");

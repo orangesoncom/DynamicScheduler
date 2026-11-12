@@ -4,18 +4,18 @@ using System.Threading.Channels;
 namespace Scheduler.Core.Streaming;
 
 /// <summary>
-/// Tracks active runs (overlap guard, per-job) and provides broadcast channels
-/// for streaming process output to SSE subscribers.
-/// Keyed per JobId, so different jobs never block each other.
+/// Nyimpen run yang lagi aktif (overlap guard, per-job) dan nyediain broadcast channel
+/// buat streaming output proses ke subscriber SSE.
+/// Key-nya JobId, jadi job beda gak akan blokir satu sama lain.
 /// </summary>
 public class RunRegistry
 {
-    private readonly ConcurrentDictionary<Guid, ActiveRunInfo> _activeRuns = new(); // jobId -> active run
-    private readonly ConcurrentDictionary<Guid, Channel<RunEvent>> _streams = new(); // runId -> broadcast channel
+    private readonly ConcurrentDictionary<Guid, ActiveRunInfo> _activeRuns = new(); // jobId -> run aktif
+    private readonly ConcurrentDictionary<Guid, Channel<RunEvent>> _streams = new(); // runId -> channel broadcast
 
     /// <summary>
-    /// Atomically claims the "active run" slot for a job.
-    /// Returns the existing active run if one is still running (overlap), otherwise null after claiming.
+    /// Klaim slot "run aktif" untuk sebuah job secara atomik.
+    /// Return run yang udah aktif kalau masih jalan (overlap), atau null kalau klaim sukses.
     /// </summary>
     public ActiveRunInfo? TryBeginRun(Guid jobId, Guid runId, string triggerType)
     {
@@ -25,7 +25,7 @@ public class RunRegistry
 
     public void EndRun(Guid jobId, Guid runId)
     {
-        // Only remove if this run is still the registered one (guards race with newer claim, though overlap is disallowed)
+        // Hapus cuma kalau run ini masih yang terdaftar (jaga race dengan klaim yang lebih baru, walau overlap gak diizinkan)
         if (_activeRuns.TryGetValue(jobId, out var current) && current.RunId == runId)
         {
             _activeRuns.TryRemove(new KeyValuePair<Guid, ActiveRunInfo>(jobId, current));
@@ -41,7 +41,7 @@ public class RunRegistry
 
     public bool IsRunning(Guid jobId) => _activeRuns.ContainsKey(jobId);
 
-    /// <summary>Create a broadcast channel for a run's output.</summary>
+    /// <summary>Bikin broadcast channel untuk output sebuah run.</summary>
     public Channel<RunEvent> CreateStream(Guid runId)
     {
         var channel = Channel.CreateUnbounded<RunEvent>(new UnboundedChannelOptions
@@ -53,7 +53,7 @@ public class RunRegistry
         return channel;
     }
 
-    /// <summary>Subscribe to a run's live output. Returns null if the run has no live stream (already finished).</summary>
+    /// <summary>Subscribe ke output live sebuah run. Return null kalau run-nya gak ada live stream (udah selesai).</summary>
     public ChannelReader<RunEvent>? Subscribe(Guid runId) =>
         _streams.TryGetValue(runId, out var channel) ? channel.Reader : null;
 

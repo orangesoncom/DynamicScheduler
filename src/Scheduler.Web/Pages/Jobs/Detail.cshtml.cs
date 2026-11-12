@@ -53,8 +53,8 @@ public class DetailModel : PageModel
             var cursor = DateTime.UtcNow;
             for (var i = 0; i < 3; i++)
             {
-                // GetNextOccurrence(fromUtc, zone) returns a UTC instant — convert to the
-                // job's zone for display (the card is labeled "Upcoming Runs (tz)").
+                // GetNextOccurrence(fromUtc, zone) return instant UTC — konversi ke
+                // zona job buat tampilan (kartunya berlabel "Upcoming Runs (tz)").
                 var nextUtc = expr.GetNextOccurrence(cursor, _tz);
                 if (nextUtc is null) break;
                 NextOccurrencesLocal.Add(
@@ -68,7 +68,7 @@ public class DetailModel : PageModel
         return Page();
     }
 
-    /// <summary>Manual run from the UI: redirects to the run's live log page.</summary>
+    /// <summary>Run manual dari UI: redirect ke halaman live log run-nya.</summary>
     public async Task<IActionResult> OnPostRunAsync(Guid id)
     {
         var job = await _db.Jobs.AsNoTracking().FirstOrDefaultAsync(j => j.Id == id);

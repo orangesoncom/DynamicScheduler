@@ -75,7 +75,7 @@ public class EditModel : PageModel
         job.TimeoutMinutes = TimeoutMinutes > 0 ? TimeoutMinutes : null;
         job.UpdatedAt = DateTime.UtcNow;
 
-        // Optional artifact replacement
+        // Ganti artifact (opsional)
         if (Artifact is { Length: > 0 })
         {
             try
@@ -95,7 +95,7 @@ public class EditModel : PageModel
 
         await _db.SaveChangesAsync();
 
-        // Dynamic reschedule
+        // Reschedule dinamis
         if (job.Enabled) _engine.ScheduleJob(job.Id, "edited");
         else _engine.UnscheduleJob(job.Id);
 

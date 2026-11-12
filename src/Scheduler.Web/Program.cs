@@ -7,7 +7,7 @@ using Scheduler.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// ----- Database configuration (Sqlite for demo; Postgres/SqlServer ready for prod) -----
+// ----- Konfigurasi database (Sqlite buat demo; Postgres/SqlServer siap buat prod) -----
 var dbProvider = Scheduler.Data.SchedulerDbContextFactory.ParseProvider(
     builder.Configuration["Database:Provider"] ?? Environment.GetEnvironmentVariable("SCHEDULER_DB_PROVIDER"));
 var dbConnection = builder.Configuration["Database:Connection"]
@@ -47,26 +47,26 @@ builder.Services.AddOpenApi(options =>
     });
 });
 
-// Point the scheduler at the web app's content root for data/ (artifacts, logs)
+// Arahin scheduler ke content root web app buat folder data/ (artifacts, logs)
 builder.Services.AddSingleton<Scheduler.Core.SchedulerOptions>(sp =>
     new Scheduler.Core.SchedulerOptions { BasePath = builder.Environment.ContentRootPath });
 
-// Asset path provider for Razor pages/services
+// Penyedia path asset buat Razor pages/services
 builder.Services.AddSingleton<IAssetPaths>(sp =>
     new AssetPaths(builder.Environment.ContentRootPath));
 
 var app = builder.Build();
 
-// Apply migrations on startup (works for Sqlite/Postgres/SqlServer)
+// Apply migrations pas startup (jalan buat Sqlite/Postgres/SqlServer)
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<SchedulerDbContext>();
-    // SQLite needs its directory to exist; it does not create missing folders itself
+    // SQLite butuh foldernya udah ada; dia gak bikin folder yang hilang sendiri
     if (dbProvider == Scheduler.Data.DatabaseProvider.Sqlite)
         Directory.CreateDirectory(Path.GetDirectoryName(dbConnection)!);
     await db.Database.MigrateAsync();
 
-    // Early visibility: JavaJar jobs on a host without java would fail at run time
+    // Visibility awal: job JavaJar di host yang gak punya java bakal gagal pas run
     if (await db.Jobs.AsNoTracking().AnyAsync(j => j.EntryType == Scheduler.Data.Entities.EntryType.JavaJar)
         && !Scheduler.Core.Execution.ProcessRunner.IsJavaAvailable())
     {
@@ -83,8 +83,8 @@ if (!app.Environment.IsDevelopment())
 app.UseStaticFiles();
 app.UseRouting();
 
-// ----- Swagger UI (dev/integration helper; OpenAPI doc always available) -----
-app.MapOpenApi(); // serves /openapi/v1.json
+// ----- Swagger UI (helper dev/integrasi; dokumen OpenAPI selalu tersedia) -----
+app.MapOpenApi(); // nge-serve /openapi/v1.json
 app.UseSwaggerUI(options =>
 {
     options.SwaggerEndpoint("/openapi/v1.json", "Dynamic Scheduler API v1");
@@ -183,7 +183,7 @@ app.MapGet("/api/jobs/{id:guid}/next-occurrences", JobsApi.NextOccurrences)
     .Produces(200)
     .Produces(404);
 
-// ----- Manual run / Runs API -----
+// ----- Run manual / Runs API -----
 app.MapPost("/api/jobs/{id:guid}/run", RunsApi.RunManually)
     .WithSummary("Trigger a manual run")
     .WithDescription("""

@@ -10,7 +10,7 @@ namespace Scheduler.Web.Api;
 
 public static class RunsApi
 {
-    // ---------- Job run history ----------
+    // ---------- Riwayat run job ----------
 
     public static IResult GetRuns(Guid jobId, SchedulerDbContext db, int limit = 50)
     {
@@ -27,12 +27,12 @@ public static class RunsApi
         return Results.Ok(runs);
     }
 
-    // ---------- Manual run ----------
+    // ---------- Run manual ----------
 
     /// <summary>
-    /// Trigger a manual run. mode=stream (default): SSE response with live output.
-    /// mode=async: returns the runId immediately, watch via /api/runs/{id}/logs.
-    /// Returns 409 Conflict if the same job already has an active run (cron or manual).
+    /// Trigger run manual. mode=stream (default): response SSE dengan output live.
+    /// mode=async: langsung balikin runId, outputnya ditonton via /api/runs/{id}/logs.
+    /// Return 409 Conflict kalau job yang sama masih punya run aktif (cron atau manual).
     /// </summary>
     public static async Task<IResult> RunManually(
         Guid id, HttpRequest request, SchedulerDbContext db, SchedulerEngine engine,
@@ -63,11 +63,11 @@ public static class RunsApi
         if (mode.Equals("async", StringComparison.OrdinalIgnoreCase))
             return Results.Accepted($"/api/runs/{run.Id}/logs", new { runId = run.Id, status = run.Status.ToString() });
 
-        // SSE stream of live output (started event goes through the registry channel)
+        // SSE stream output live (event started masuk lewat channel registry)
         return SseStream.RunOutput(run.Id, run.LogFilePath, engine.Registry, options.BasePath);
     }
 
-    // ---------- Run detail / cancel ----------
+    // ---------- Detail run / cancel ----------
 
     public static IResult GetRun(Guid runId, SchedulerDbContext db)
     {
@@ -92,11 +92,11 @@ public static class RunsApi
                   : Results.Conflict(new { error = "Run is no longer active in this scheduler instance" });
     }
 
-    // ---------- Logs ----------
+    // ---------- Log ----------
 
     /// <summary>
-    /// Run output. If the run is live, this is an SSE stream (until the run exits).
-    /// If finished, returns the full log as plain text (with ?tail=N to limit lines).
+    /// Output sebuah run. Kalau run-nya live, ini SSE stream (sampai run-nya keluar).
+    /// Kalau udah selesai, return full log sebagai plain text (pakai ?tail=N buat batasin baris).
     /// </summary>
     public static IResult GetLogs(Guid runId, SchedulerDbContext db, RunRegistry registry,
         HttpRequest request, HttpResponse response, Scheduler.Core.SchedulerOptions options, int? tail = null)
@@ -107,7 +107,7 @@ public static class RunsApi
 
         var logPath = Path.Combine(basePath, run.LogFilePath);
 
-        // Finished run => serve snapshot from file
+        // Run selesai => serve snapshot dari file
         if (run.Status is not (RunStatus.Pending or RunStatus.Running))
         {
             if (!System.IO.File.Exists(logPath)) return Results.Text(string.Empty, "text/plain");
@@ -118,12 +118,12 @@ public static class RunsApi
             return Results.Text(text, "text/plain", Encoding.UTF8);
         }
 
-        // Live run => SSE stream combining file backlog + live channel
+        // Run live => SSE stream gabungan file backlog + channel live
         return SseStream.RunOutput(runId, run.LogFilePath, registry, basePath);
     }
 }
 
-/// <summary>Shared SSE output streaming logic for a run (used by manual run & log viewer).</summary>
+/// <summary>Logika SSE output streaming yang dishare buat sebuah run (dipakai run manual & log viewer).</summary>
 public static class SseStream
 {
     public static IResult RunOutput(Guid runId, string logFilePath, RunRegistry registry, string basePath) =>
@@ -135,7 +135,7 @@ public static class SseStream
 
             if (channel is null)
             {
-                // No live stream (run finished or owned by another instance) => file snapshot
+                // Gak ada live stream (run udah selesai atau dipegang instance lain) => snapshot file
                 var text = System.IO.File.Exists(logPath) ? System.IO.File.ReadAllText(logPath) : string.Empty;
                 foreach (var line in text.Split('\n'))
                     await WriteSseAsync(writer, "log", line.TrimEnd('\r'));
@@ -143,8 +143,8 @@ public static class SseStream
                 return;
             }
 
-            // The channel is unbounded and created at run start, so it holds EVERY
-            // event since the beginning — no backlog replay needed.
+            // Channel-nya unbounded dan dibikin saat run mulai, jadi isinya SEMUA
+            // event sejak awal — gak perlu replay backlog.
             try
             {
                 await foreach (var evt in channel.ReadAllAsync().ConfigureAwait(false))

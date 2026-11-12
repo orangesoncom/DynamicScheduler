@@ -4,9 +4,9 @@ using Microsoft.EntityFrameworkCore.Design;
 namespace Scheduler.Data;
 
 /// <summary>
-/// Design-time factory for `dotnet ef`. Provider/connection are read from env:
+/// Design-time factory buat `dotnet ef`. Provider/connection dibaca dari env:
 ///   SCHEDULER_DB_PROVIDER = Sqlite | Postgres | SqlServer   (default Sqlite)
-///   SCHEDULER_DB_CONNECTION = connection string              (default data/scheduler.db for Sqlite)
+///   SCHEDULER_DB_CONNECTION = connection string              (default data/scheduler.db buat Sqlite)
 /// </summary>
 public class SchedulerDbContextFactory : IDesignTimeDbContextFactory<SchedulerDbContext>
 {
@@ -22,7 +22,7 @@ public class SchedulerDbContextFactory : IDesignTimeDbContextFactory<SchedulerDb
         Enum.TryParse<DatabaseProvider>(value, ignoreCase: true, out var p) ? p : DatabaseProvider.Sqlite;
 }
 
-/// <summary>Chooses the EF Core provider from configuration.</summary>
+/// <summary>Nentuin provider EF Core dari konfigurasi.</summary>
 public static class DbContextConfigurator
 {
     public static DbContextOptionsBuilder Configure(
@@ -37,7 +37,7 @@ public static class DbContextConfigurator
                 builder.UseSqlServer(connectionString);
                 break;
             default:
-                // Accept a bare file path for convenience
+                // Terima path file mentah biar gampang
                 var sqliteConn = connectionString.Contains('=')
                     ? connectionString
                     : $"Data Source={connectionString}";
