@@ -265,7 +265,7 @@ public class SchedulerEngine : IDisposable
                     await db.SaveChangesAsync().ConfigureAwait(false);
                 }
 
-                var result = await _runner.ExecuteAsync(job, run, cts.Token).ConfigureAwait(false);
+                var result = await _runner.ExecuteAsync(job, run, _registry, cts.Token).ConfigureAwait(false);
 
                 run.Status = result.Status;
                 run.ExitCode = result.ExitCode;

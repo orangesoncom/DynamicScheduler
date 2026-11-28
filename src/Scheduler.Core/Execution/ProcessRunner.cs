@@ -9,25 +9,34 @@ namespace Scheduler.Core.Execution;
 public record ProcessRunResult(int? ExitCode, RunStatus Status, string? ErrorMessage);
 
 /// <summary>
-/// Jalanin job sebagai proses OS terpisah, stream stdout/stderr-nya
-/// ke file log dan ke subscriber live via RunRegistry.
+/// Jalanin job sebagai proses OS terpisah, stream stdout/stderr-nya ke IProcessSink.
+/// Sink-nya yang nentuin output dituang ke mana: lokal (file log + SSE) atau
+/// remote (dikirim balik ke orchestrator, dipakai daemon).
 /// Full async — banyak job bisa jalan paralel; serial-per-job dijaga di lapisan atas.
 /// </summary>
 public class ProcessRunner
 {
-    private readonly RunRegistry _registry;
     private readonly ILogger<ProcessRunner> _logger;
     private readonly SchedulerOptions _options;
 
-    public ProcessRunner(RunRegistry registry, ILogger<ProcessRunner> logger, SchedulerOptions options)
+    // WorkingDirectory proses = folder artifact + LogFilePath relatif ke BasePath.
+    // Daemon juga pake class ini dengan SchedulerOptions miliknya (arah ke workdir daemon).
+    public ProcessRunner(ILogger<ProcessRunner> logger, SchedulerOptions options)
     {
-        _registry = registry;
         _logger = logger;
         _options = options;
     }
 
-    public async Task<ProcessRunResult> ExecuteAsync(Job job, JobRun run, CancellationToken ct)
+    /// <summary>ExecuteAsync versi sink lokal (orchestrator): log ke file + broadcast SSE via RunRegistry.</summary>
+    public Task<ProcessRunResult> ExecuteAsync(Job job, JobRun run, RunRegistry registry, CancellationToken ct)
+        => ExecuteAsync(job, run,
+            new LocalProcessSink(registry, run.Id, Path.Combine(_options.BasePath, run.LogFilePath)), ct);
+
+    /// <summary>ExecuteAsync dengan sink bebas — dipakai daemon (sink-nya kirim log via HTTP ke orchestrator).</summary>
+    public async Task<ProcessRunResult> ExecuteAsync(Job job, JobRun run, IProcessSink sink, CancellationToken ct)
     {
+        // Sink ke-dispose di semua jalur keluar (sukses/timeout/cancel/error)
+        using var _ = sink;
         var (fileName, argv) = ResolveCommand(job);
         if (fileName is null)
         {
@@ -41,8 +50,7 @@ public class ProcessRunner
             // gak ada re-parsing gaya shell, jadi value yang ada spasi/titik-koma/kutip nyampe utuh.
             WorkingDirectory = _options.BasePath is { Length: > 0 }
                 ? Path.Combine(_options.BasePath, "data", "artifacts", job.ArtifactPath)
-                : Path.Combine("data", "artifacts", job.ArtifactPath),
-            UseShellExecute = false,
+                : Path.Combine("data", "artifacts", job.ArtifactPath),            UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true,
@@ -73,20 +81,13 @@ public class ProcessRunner
             return new ProcessRunResult(null, RunStatus.Failed, $"Failed to start process: {ex.Message}");
         }
 
-        _registry.Publish(run.Id, new RunEvent(run.Id, RunEventType.Started,
-            Status: RunStatus.Running.ToString()));
+        // Broadcast Started ke sink (lokal: SSE subscriber; remote: dikirim ke orchestrator).
+        sink.Publish(new RunEvent(run.Id, RunEventType.Started, Status: RunStatus.Running.ToString()));
 
-        // Baca stdout/stderr secara paralel — tiap baris di-append ke file log
-        // dan di-broadcast ke subscriber live. Satu writer bersama + lock => baris gak bakal nyempil.
-        var logFile = Path.GetFullPath(Path.Combine(_options.BasePath, run.LogFilePath));
-        Directory.CreateDirectory(Path.GetDirectoryName(logFile)!);
-        await System.IO.File.WriteAllTextAsync(logFile, string.Empty, ct);
-
-        using var logWriter = new StreamWriter(logFile, append: true, System.Text.Encoding.UTF8) { AutoFlush = true };
         var logLock = new object();
 
-        var pumpOut = PumpAsync(process.StandardOutput, run.Id, isError: false, logWriter, logLock, ct);
-        var pumpErr = PumpAsync(process.StandardError, run.Id, isError: true, logWriter, logLock, ct);
+        var pumpOut = PumpAsync(process.StandardOutput, run.Id, isError: false, sink, logLock, ct);
+        var pumpErr = PumpAsync(process.StandardError, run.Id, isError: true, sink, logLock, ct);
 
         // Timeout
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -123,7 +124,7 @@ public class ProcessRunner
     }
 
     private async Task PumpAsync(StreamReader reader, Guid runId, bool isError,
-        StreamWriter logWriter, object logLock, CancellationToken ct)
+        IProcessSink sink, object logLock, CancellationToken ct)
     {
         try
         {
@@ -131,9 +132,8 @@ public class ProcessRunner
             {
                 lock (logLock)
                 {
-                    logWriter.WriteLine(line);
+                    sink.WriteLine(line, isError);
                 }
-                _registry.Publish(runId, new RunEvent(runId, RunEventType.Log, line, isError));
             }
         }
         catch (OperationCanceledException) { /* proses di-kill */ }
