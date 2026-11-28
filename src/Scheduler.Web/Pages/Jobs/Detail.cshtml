@@ -91,6 +91,10 @@
                     <td class="mono">@Model.LocalTime(run.StartedAt)</td>
                     <td>
                         <span class="badge-soft @(run.TriggerType == TriggerType.Cron ? "info" : "neutral")">@run.TriggerType</span>
+                        @if (run.ExecutedOnDaemonId is not null)
+                        {
+                            <span class="badge-soft neutral" title="Dieksekusi remote di daemon ini">☁ @Model.DaemonName(run.ExecutedOnDaemonId)</span>
+                        }
                     </td>
                     <td>
                         @{

@@ -14,6 +14,7 @@ public static class RunsApi
 
     public static IResult GetRuns(Guid jobId, SchedulerDbContext db, int limit = 50)
     {
+        var daemonNames = db.Daemons.AsNoTracking().ToDictionary(d => d.Id, d => d.Name);
         var runs = db.JobRuns.AsNoTracking()
             .Where(r => r.JobId == jobId)
             .OrderByDescending(r => r.StartedAt)
@@ -21,9 +22,16 @@ public static class RunsApi
             .Select(r => new
             {
                 r.Id, r.JobId, r.TriggerType, r.Status, r.ExitCode,
-                r.ErrorMessage, r.StartedAt, r.FinishedAt, r.LogFilePath
+                r.ErrorMessage, r.StartedAt, r.FinishedAt, r.LogFilePath, r.ExecutedOnDaemonId
             })
-            .ToList();
+            .ToList()
+            .Select(r => new
+            {
+                r.Id, r.JobId, r.TriggerType, r.Status, r.ExitCode,
+                r.ErrorMessage, r.StartedAt, r.FinishedAt, r.LogFilePath,
+                r.ExecutedOnDaemonId,
+                executedOn = r.ExecutedOnDaemonId is { } did ? daemonNames.GetValueOrDefault(did) : null
+            });
         return Results.Ok(runs);
     }
 
@@ -72,14 +80,19 @@ public static class RunsApi
     public static IResult GetRun(Guid runId, SchedulerDbContext db)
     {
         var run = db.JobRuns.AsNoTracking().FirstOrDefault(r => r.Id == runId);
-        return run is null ? Results.NotFound() : Results.Ok(new
+        if (run is null) return Results.NotFound();
+        string? executedOn = null;
+        if (run.ExecutedOnDaemonId is { } did)
+            executedOn = db.Daemons.AsNoTracking().Where(d => d.Id == did).Select(d => d.Name).FirstOrDefault();
+        return Results.Ok(new
         {
             run.Id, run.JobId, run.TriggerType, run.Status, run.ExitCode,
-            run.ErrorMessage, run.StartedAt, run.FinishedAt
+            run.ErrorMessage, run.StartedAt, run.FinishedAt,
+            run.ExecutedOnDaemonId, executedOn
         });
     }
 
-    public static IResult CancelRun(Guid runId, SchedulerEngine engine, SchedulerDbContext db)
+    public static async Task<IResult> CancelRun(Guid runId, SchedulerEngine engine, SchedulerDbContext db)
     {
         var run = db.JobRuns.FirstOrDefault(r => r.Id == runId);
         if (run is null) return Results.NotFound();
@@ -87,7 +100,7 @@ public static class RunsApi
         if (run.Status != RunStatus.Running && run.Status != RunStatus.Pending)
             return Results.BadRequest(new { error = $"Run is not active (status: {run.Status})" });
 
-        var ok = engine.TryCancelRun(runId);
+        var ok = await engine.TryCancelRunAsync(runId);
         return ok ? Results.Ok(new { runId, cancelled = true })
                   : Results.Conflict(new { error = "Run is no longer active in this scheduler instance" });
     }

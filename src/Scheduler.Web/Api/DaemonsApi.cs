@@ -148,8 +148,13 @@ public static class DaemonsApi
             return Results.BadRequest(new { error = "runId and lines are required" });
 
         // Cari run buat tahu log file-nya
-        var run = await db.JobRuns.AsNoTracking().FirstOrDefaultAsync(r => r.Id == batch.RunId);
+        var run = await db.JobRuns.FirstOrDefaultAsync(r => r.Id == batch.RunId);
         if (run is null) return Results.NotFound(new { error = "run not found" });
+
+        // Run remote masih Pending sampai daemon lapor bukti hidup pertama (log pertama)
+        // → anggep proses udah jalan. Tanpa ini status di DB nyangkut Pending sampe selesai.
+        if (run.Status == RunStatus.Pending)
+            run.Status = RunStatus.Running;
 
         var logFile = Path.Combine(env.ContentRootPath, run.LogFilePath);
         Directory.CreateDirectory(Path.GetDirectoryName(logFile)!);
@@ -161,6 +166,7 @@ public static class DaemonsApi
             registry.Publish(batch.RunId, new RunEvent(batch.RunId, RunEventType.Log, line.Text, line.IsError));
         }
         await File.AppendAllTextAsync(logFile, sb.ToString());
+        await db.SaveChangesAsync(); // persist status Pending → Running (kalau ke-change)
 
         return Results.Ok(new { accepted = batch.Lines.Count });
     }
@@ -187,7 +193,7 @@ public static class DaemonsApi
             _ => RunStatus.Failed
         };
 
-        var ok = await engine.CompleteRemoteRunAsync(body.RunId, status, body.ExitCode, body.ErrorMessage);
+        var ok = await engine.FinalizeRemoteRunAsync(body.RunId, status, body.ExitCode, body.ErrorMessage);
         return ok ? Results.Ok(new { accepted = true }) : Results.NotFound(new { error = "run not found or already final" });
     }
 

@@ -404,14 +404,15 @@ public class SchedulerEngine : IDisposable
     }
 
     /// <summary>
-    /// Daemon lapor run udah keluar (exit code / status). Finalize di sini: update DB,
-    /// publish Exited ke subscriber SSE, bebasin slot overlap guard.
+    /// Finalize run remote: update DB, publish Exited ke subscriber SSE, bebasin slot overlap guard.
+    /// Dipakai daemon report (run-complete), sweeper (daemon offline), dan cancel-when-offline.
+    /// Idempotent: run yang udah final / gak dikenal di-skip.
     /// </summary>
-    public async Task<bool> CompleteRemoteRunAsync(Guid runId, RunStatus status, int? exitCode, string? errorMessage)
+    public async Task<bool> FinalizeRemoteRunAsync(Guid runId, RunStatus status, int? exitCode, string? errorMessage)
     {
-        if (!_remoteRuns.TryRemove(runId, out var daemonId))
+        if (!_remoteRuns.TryRemove(runId, out _))
         {
-            _logger.LogWarning("Remote run complete untuk run {Run} yang gak dikenal (mungkin udah final)", runId);
+            _logger.LogWarning("Finalize run remote {Run} yang gak dikenal (mungkin udah final)", runId);
             return false;
         }
 
@@ -451,12 +452,24 @@ public class SchedulerEngine : IDisposable
         _registry.EndRun(job.Id, run.Id);
     }
 
-    public bool TryCancelRun(Guid runId)
+    public async Task<bool> TryCancelRunAsync(Guid runId)
     {
-        // Run remote: kirim komando cancel ke daemon-nya (daemon yang KillTree, terus lapor balik
-        // via /api/daemon/run-complete dengan status Cancelled).
+        // Run remote: kalau daemon-nya online → kirim komando cancel (daemon yang KillTree, terus
+        // lapor balik via run-complete). Kalau daemon offline → komando gak akan pernah diambil,
+        // jadi langsung finalize Cancelled di sini biar gak nyangkut.
         if (_remoteRuns.TryGetValue(runId, out var daemonId))
         {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<SchedulerDbContext>();
+            var daemon = await db.Daemons.AsNoTracking().FirstOrDefaultAsync(d => d.Id == daemonId);
+
+            if (daemon is null || !DaemonRegistry.IsOnline(daemon))
+            {
+                _logger.LogWarning("Cancel run {Run}: daemon {Daemon} offline — finalize langsung di orchestrator", runId, daemonId);
+                await FinalizeRemoteRunAsync(runId, RunStatus.Cancelled, null, "Cancelled: daemon offline saat cancel diminta.");
+                return true;
+            }
+
             _logger.LogInformation("Cancelling remote run {Run} via daemon {Daemon}", runId, daemonId);
             return _daemons.EnqueueCommand(daemonId, DaemonCommand.Cancel(runId));
         }
@@ -475,7 +488,8 @@ public class SchedulerEngine : IDisposable
         var active = _registry.GetActiveRun(jobId);
         if (active is null) return false;
         _logger.LogInformation("Cancelling active run {Run} of job {JobId} (job disabled/deleted)", active.RunId, jobId);
-        return TryCancelRun(active.RunId);
+        _ = TryCancelRunAsync(active.RunId);
+        return true;
     }
 
     public RunRegistry Registry => _registry;

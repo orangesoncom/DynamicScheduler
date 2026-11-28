@@ -22,6 +22,15 @@ public class DetailModel : PageModel
 
     public Job Job { get; private set; } = null!;
     public List<JobRun> RecentRuns { get; private set; } = new();
+
+    /// <summary>Lookup daemonId → nama (buat badge ☁ di riwayat run remote).</summary>
+    public Dictionary<Guid, string> DaemonNames { get; private set; } = new();
+
+    public string DaemonName(Guid? daemonId)
+    {
+        if (daemonId is null) return "";
+        return DaemonNames.TryGetValue(daemonId.Value, out var name) ? name : daemonId.Value.ToString()[..8];
+    }
     public bool IsRunning { get; private set; }
     public ActiveRunInfo? ActiveRun { get; private set; }
     public List<string> NextOccurrencesLocal { get; private set; } = new();
@@ -43,6 +52,13 @@ public class DetailModel : PageModel
             .OrderByDescending(r => r.StartedAt)
             .Take(20)
             .ToListAsync();
+
+        var daemonIds = RecentRuns.Where(r => r.ExecutedOnDaemonId is not null)
+            .Select(r => r.ExecutedOnDaemonId!.Value).Distinct().ToList();
+        if (daemonIds.Count > 0)
+            DaemonNames = await _db.Daemons.AsNoTracking()
+                .Where(d => daemonIds.Contains(d.Id))
+                .ToDictionaryAsync(d => d.Id, d => d.Name);
 
         ActiveRun = _engine.Registry.GetActiveRun(id);
         IsRunning = ActiveRun is not null;

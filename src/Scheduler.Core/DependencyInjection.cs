@@ -17,6 +17,7 @@ public static class DependencyInjection
         services.AddSingleton<ProcessRunner>();
         services.AddSingleton<SchedulerEngine>();
         services.AddSingleton<DaemonRegistry>();
+        services.AddHostedService<RemoteRunSweeper>();
         services.AddHostedService<SchedulerHostedService>();
         return services;
     }}
