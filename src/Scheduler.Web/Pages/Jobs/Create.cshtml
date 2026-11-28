@@ -69,6 +69,21 @@
             <label class="form-label">Entry File <span class="text-muted">(inside zip)</span></label>
             <input asp-for="EntryFileName" class="form-control font-monospace" placeholder="MyJob.dll" required />
         </div>
+        <div class="col-md-6">
+            <label class="form-label">Run On <span class="text-muted">(where the process executes)</span></label>
+            <select asp-for="TargetDaemonId" class="form-select">
+                <option value="">🖥 Lokal (server ini)</option>
+                @foreach (var d in Model.Daemons)
+                {
+                    <option value="@d.Id">☁ @d.Name @(d.Online ? "🟢" : "🔴")</option>
+                }
+            </select>
+            <div class="form-text">Pilih daemon buat jalanin job di server lain (register dulu di halaman Daemons).</div>
+        </div>
+        <div class="col-md-6">
+            <label class="form-label">&nbsp;</label>
+            <div class="form-text">Run remote: artifact di-pull daemon, log &amp; status tetap tampil di sini.</div>
+        </div>
         <div class="col-md-8">
             <label class="form-label">Artifact (zip)</label>
             <input asp-for="Artifact" class="form-control" type="file" accept=".zip" required />

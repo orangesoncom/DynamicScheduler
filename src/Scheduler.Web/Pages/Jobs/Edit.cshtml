@@ -69,6 +69,17 @@
             <input asp-for="EntryFileName" class="form-control font-monospace" />
         </div>
         <div class="col-md-8">
+            <label class="form-label">Run On <span class="text-muted">(where the process executes)</span></label>
+            <select asp-for="TargetDaemonId" class="form-select">
+                <option value="">🖥 Lokal (server ini)</option>
+                @foreach (var d in Model.Daemons)
+                {
+                    <option value="@d.Id">☁ @d.Name @(d.Online ? "🟢" : "🔴")</option>
+                }
+            </select>
+            <div class="form-text">Remote: artifact di-pull daemon, log &amp; status tetap tampil di sini.</div>
+        </div>
+        <div class="col-md-8">
             <label class="form-label">Replace Artifact (zip, optional)</label>
             <input asp-for="Artifact" class="form-control" type="file" accept=".zip" />
         </div>

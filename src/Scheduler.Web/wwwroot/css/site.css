@@ -68,6 +68,15 @@ body {
     border-radius: 99px;
     border: 1px solid rgba(255,255,255,.08);
 }
+.nav-link-topbar {
+    color: #9ca3af;
+    font-size: 13px;
+    text-decoration: none;
+    padding: 5px 12px;
+    border-radius: 99px;
+    border: 1px solid rgba(255,255,255,.08);
+}
+.nav-link-topbar:hover { color: #e5e7eb; background: rgba(255,255,255,.1); }
 .btn-new {
     display: inline-flex;
     align-items: center;

@@ -1,0 +1,96 @@
+@page
+@model Scheduler.Web.Pages.Daemons.IndexModel
+@{
+    ViewData["Title"] = "Daemons";
+}
+
+<h1 class="page-title">Daemons</h1>
+<div class="page-subtitle mb-3">Worker yang ke-register — job dengan target daemon dieksekusi di server daemon</div>
+
+@if (Model.ErrorMessage is not null)
+{
+    <div class="alert alert-danger">@Model.ErrorMessage</div>
+}
+
+<div class="form-panel mb-4">
+    <h5>Register daemon baru</h5>
+    <form method="post" asp-page-handler="Register">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-5">
+                <label class="form-label">Nama (alias)</label>
+                <input asp-for="NewDaemonName" class="form-control" placeholder="mis. server-b" required />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Info agent <span class="text-muted">(opsional)</span></label>
+                <input asp-for="NewDaemonInfo" class="form-control" placeholder="mis. linux-x64 / net10.0" />
+            </div>
+            <div class="col-md-3">
+                <button type="submit" class="btn btn-primary w-100">Register</button>
+            </div>
+        </div>
+    </form>
+</div>
+
+@if (Model.NewToken is not null)
+{
+    <div class="alert alert-warning">
+        <strong>⚠ Token daemon baru (tampil SEKALI ini doang — copy sekarang!)</strong>
+        <div class="font-monospace user-select-all mt-2 p-2 bg-dark text-light rounded">@Model.NewToken</div>
+        <div class="mt-2">Jalanin di server daemon:</div>
+        <div class="font-monospace mt-1">dotnet Scheduler.Daemon.dll --orchestrator=@Model.OrchestratorUrl --token=@Model.NewToken --name=@Model.NewDaemonNameEscaped</div>
+    </div>
+}
+
+@if (!Model.Daemons.Any())
+{
+    <div class="text-muted">Belum ada daemon ke-register. Register di form atas, terus start Scheduler.Daemon di server target.</div>
+}
+else
+{
+    <table class="table table-dark table-striped align-middle">
+        <thead>
+            <tr>
+                <th>Nama</th>
+                <th>Status</th>
+                <th>Last Seen</th>
+                <th>Agent</th>
+                <th>Jobs Target</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var d in Model.Daemons)
+        {
+            <tr>
+                <td><strong>@d.Name</strong></td>
+                <td>
+                    @if (d.Online)
+                    {
+                        <span class="badge bg-success">🟢 Online</span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-secondary">🔴 Offline</span>
+                    }
+                </td>
+                <td title="@d.LastSeenAt.ToString("yyyy-MM-dd HH:mm:ss") UTC">@Model.RelativeTime(d.LastSeenAt)</td>
+                <td class="text-muted small">@d.AgentInfo</td>
+                <td>@d.JobCount</td>
+                <td class="text-end">
+                    <form method="post" asp-page-handler="Delete" asp-route-id="@d.Id"
+                          onsubmit="return confirm('Hapus daemon @d.Name? Job yang target dia fallback jalan lokal.');">
+                        <button type="submit" class="btn btn-outline-danger btn-sm">Hapus</button>
+                    </form>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@section Scripts {
+<script>
+    // Refresh halaman tiap 10 detik biar status online/offline ke-update sendiri
+    setInterval(() => location.reload(), 10000);
+</script>
+}

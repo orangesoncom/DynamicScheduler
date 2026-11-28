@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
 using Scheduler.Core.Scheduling;
 using Scheduler.Data;
 using Scheduler.Data.Entities;
@@ -34,10 +35,21 @@ public class CreateModel : PageModel
     [BindProperty] public bool Enabled { get; set; } = true;
     [BindProperty] public int? TimeoutMinutes { get; set; }
     [BindProperty] public IFormFile? Artifact { get; set; }
+    [BindProperty] public Guid? TargetDaemonId { get; set; }
+
+    /// <summary>Daftar daemon buat dropdown "jalan di mana". Diisi di OnGet.</summary>
+    public List<(Guid Id, string Name, bool Online)> Daemons { get; private set; } = new();
 
     public string? ErrorMessage { get; private set; }
 
-    public void OnGet() { }
+    public void OnGet()
+    {
+        Daemons = _db.Daemons.AsNoTracking()
+            .OrderBy(d => d.Name)
+            .ToList()
+            .Select(d => (d.Id, d.Name, DateTime.UtcNow - d.LastSeenAt < TimeSpan.FromSeconds(30)))
+            .ToList();
+    }
 
     public async Task<IActionResult> OnPostAsync()
     {
@@ -56,7 +68,8 @@ public class CreateModel : PageModel
             EntryOS = string.IsNullOrWhiteSpace(EntryOS) ? null : EntryOS,
             Enabled = Enabled,
             TimeoutMinutes = TimeoutMinutes > 0 ? TimeoutMinutes : null,
-            EntryFileName = EntryFileName ?? string.Empty
+            EntryFileName = EntryFileName ?? string.Empty,
+            TargetDaemonId = TargetDaemonId
         };
 
         try

@@ -35,6 +35,10 @@ public class EditModel : PageModel
     [BindProperty] public bool Enabled { get; set; }
     [BindProperty] public int? TimeoutMinutes { get; set; }
     [BindProperty] public IFormFile? Artifact { get; set; }
+    [BindProperty] public Guid? TargetDaemonId { get; set; }
+
+    /// <summary>Daftar daemon buat dropdown "jalan di mana".</summary>
+    public List<(Guid Id, string Name, bool Online)> Daemons { get; private set; } = new();
 
     public string? ErrorMessage { get; private set; }
     public Job Job { get; private set; } = null!;
@@ -51,6 +55,13 @@ public class EditModel : PageModel
         EntryType = job.EntryType.ToString(); EntryOS = job.EntryOS;
         EntryFileName = job.EntryFileName; Enabled = job.Enabled;
         TimeoutMinutes = job.TimeoutMinutes;
+        TargetDaemonId = job.TargetDaemonId;
+
+        Daemons = _db.Daemons.AsNoTracking()
+            .OrderBy(d => d.Name)
+            .ToList()
+            .Select(d => (d.Id, d.Name, DateTime.UtcNow - d.LastSeenAt < TimeSpan.FromSeconds(30)))
+            .ToList();
         return Page();
     }
 
@@ -73,6 +84,7 @@ public class EditModel : PageModel
         if (!string.IsNullOrWhiteSpace(EntryFileName)) job.EntryFileName = EntryFileName;
         job.Enabled = Enabled;
         job.TimeoutMinutes = TimeoutMinutes > 0 ? TimeoutMinutes : null;
+        job.TargetDaemonId = TargetDaemonId; // null = lokal, terisi = remote di daemon itu
         job.UpdatedAt = DateTime.UtcNow;
 
         // Ganti artifact (opsional)

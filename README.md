@@ -14,6 +14,7 @@ Scheduler berbasis .NET yang **dinamis**: tambah/edit/hapus job lewat Web UI ata
 - ✅ Argument per job (command-line style, dukung quoted args) + environment variables (JSON)
 - ✅ Timeout per job (proses dibunuh → status `Timeout`)
 - ✅ Cancel run yang lagi jalan
+- ✅ **Remote execution (daemon/worker)**: register daemon di server lain, job bisa di-target ke daemon tertentu — proses jalan di server daemon, log & status tetap live di orchestrator. Daemon stateless (tanpa DB), auth token (hash SHA256), status online/offline monitoring
 - ✅ SQLite + EF Core (WAL mode), migrasi otomatis saat startup
 
 ## Struktur
@@ -209,3 +210,64 @@ Contoh: bikin job dengan Environment Variables:
 Log run-nya nanti nunjukin: `appsettings.Staging.json` kebaca (`ApiKey=staging-key-xyz`) dan
 connection string dari env var menang (`Server=B`), plus `TZ`/`SCHEDULER_*` yang di-inject
 scheduler. Password otomatis ke-mask (`Password=***`) di log.
+
+## Remote execution (Daemon/Worker)
+
+Job gak harus jalan di server orchestrator. Lo bisa register **daemon** (worker) di server lain —
+proses job dieksekusi di sana, tapi job, cron, log, dan riwayat run tetap dikelola orchestrator.
+
+```
+┌─────────────────────────┐          ┌──────────────────────────┐
+│ SERVER A (Orchestrator)  │          │ SERVER B (Daemon/Worker) │
+│  UI + API + cron + DB    │ ◄──────── │  Scheduler.Daemon        │
+│  satu sumber kebenaran   │ ────────► │  eksekusi proses lokal   │
+└─────────────────────────┘          └──────────────────────────┘
+   komando via long-poll (daemon pull) + artifact/log via HTTP
+```
+
+### Setup
+
+1. **Register daemon** (di UI halaman *Daemons* atau API):
+
+   ```
+   POST /api/daemons  {"name": "server-b"}
+   → { "id": "...", "token": "<SEKALI LIAT DOANG>" }
+   ```
+
+   Token disimpen sebagai **SHA-256 hash** di DB — token asli cuma muncul sekali di respons register.
+
+2. **Start daemon di server B**:
+
+   ```
+   dotnet Scheduler.Daemon.dll --orchestrator=http://server-a:5099 --token=<token> --name=server-b
+   ```
+
+   Daemon tanpa DB (stateless), cuma butuh akses **outbound** ke orchestrator (aman di belakang NAT).
+   Dia long-poll komando tiap saat, download artifact pas ada run, stream log balik, lapor exit code.
+
+3. **Target job ke daemon**: pas create/edit job, isi field `targetDaemon` (GUID daemon) —
+   via UI (dropdown *Run On*) atau multipart API. Kosong/`local` = jalan di orchestrator (default).
+
+### Cara kerja
+
+- **Komando**: orchestrator enqueue ke antrean in-memory per daemon; daemon ambil via long-poll
+  (`POST /api/daemon/heartbeat`, nunggu ≤ 25s). Heartbeat sekalian jadi sinyal hidup.
+- **Artifact**: daemon `GET /api/daemon/artifact/{jobId}` (zip di-buat on-the-fly dari folder artifact).
+- **Log**: daemon batch kirim baris stdout/stderr (`POST /api/daemon/logs`) → orchestrator append
+  ke file log + relay ke subscriber SSE — **log viewer tetap live seperti biasa**.
+- **Hasil**: daemon lapor `POST /api/daemon/run-complete` (exit code/status) → orchestrator finalize run.
+- **Cancel**: dari UI/API → orchestrator enqueue komando cancel → daemon kill process tree → lapor.
+- **Daemon offline**: job yang di-trigger pas daemon-nya mati langsung gagal dengan pesan jelas
+  (`Daemon 'x' offline (last seen Ns lalu)`), bukan nyangkut Pending.
+- **Monitoring**: halaman *Daemons* nampilin status online/offline (heartbeat < 30s), last seen,
+  jumlah job yang target dia. Auto-refresh tiap 10 detik.
+- **Delete daemon**: token-nya langsung invalid; job yang target dia fallback jalan lokal.
+
+### Endpoint daemon (auth via header `X-Daemon-Token`)
+
+| Endpoint | Fungsi |
+|---|---|
+| `POST /api/daemon/heartbeat` | Long-poll komando (≤25s) + sinyal hidup |
+| `GET /api/daemon/artifact/{jobId}` | Download artifact zip job |
+| `POST /api/daemon/logs` | Upload batch log lines |
+| `POST /api/daemon/run-complete` | Lapor run selesai (exit code/status) |
