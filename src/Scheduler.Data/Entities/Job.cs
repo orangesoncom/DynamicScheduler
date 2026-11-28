@@ -49,6 +49,15 @@ public class Job
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
+    /// <summary>
+    /// Daemon target eksekusi. NULL = jalan lokal di server orchestrator (perilaku default),
+    /// terisi = proses jalan di daemon itu (remote execution).
+    /// </summary>
+    public Guid? TargetDaemonId { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Daemon? TargetDaemon { get; set; }
+
     [System.Text.Json.Serialization.JsonIgnore]
     public List<JobRun> Runs { get; set; } = new();
 
@@ -138,4 +147,7 @@ public class JobRun
     public DateTime StartedAt { get; set; } = DateTime.UtcNow;
     public DateTime? FinishedAt { get; set; }
     public string LogFilePath { get; set; } = string.Empty;
+
+    /// <summary>Di mana proses ini jalan: null = lokal di orchestrator, terisi = daemon target (buat riwayat run remote).</summary>
+    public Guid? ExecutedOnDaemonId { get; set; }
 }

@@ -17,6 +17,43 @@ namespace Scheduler.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.0");
 
+            modelBuilder.Entity("Scheduler.Data.Entities.Daemon", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AgentInfo")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("Daemons");
+                });
+
             modelBuilder.Entity("Scheduler.Data.Entities.Job", b =>
                 {
                     b.Property<Guid>("Id")
@@ -69,6 +106,9 @@ namespace Scheduler.Data.Migrations
                     b.Property<DateTime?>("NextRunAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("TargetDaemonId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("TimeZoneId")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -84,6 +124,8 @@ namespace Scheduler.Data.Migrations
 
                     b.HasIndex("Enabled");
 
+                    b.HasIndex("TargetDaemonId");
+
                     b.ToTable("Jobs");
                 });
 
@@ -94,6 +136,9 @@ namespace Scheduler.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ErrorMessage")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ExecutedOnDaemonId")
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("ExitCode")
@@ -121,11 +166,23 @@ namespace Scheduler.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ExecutedOnDaemonId");
+
                     b.HasIndex("StartedAt");
 
                     b.HasIndex("JobId", "Status");
 
                     b.ToTable("JobRuns");
+                });
+
+            modelBuilder.Entity("Scheduler.Data.Entities.Job", b =>
+                {
+                    b.HasOne("Scheduler.Data.Entities.Daemon", "TargetDaemon")
+                        .WithMany()
+                        .HasForeignKey("TargetDaemonId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("TargetDaemon");
                 });
 
             modelBuilder.Entity("Scheduler.Data.Entities.JobRun", b =>
