@@ -18,3 +18,4 @@ src/Scheduler.Web/data/
 # Test results
 TestResults/
 *.trx
+.serena/
