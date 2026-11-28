@@ -178,6 +178,34 @@ Endpoint: `GET /api/cron/describe?expression=0 0 9 * * 1-5` (invalid cron → 40
 | `--duration=NN` | Durasi total (detik, default 10) |
 | `--interval=NN` | Interval heartbeat (detik, default 1) |
 | `--tag=XYZ` | Nilai yang di-echo di tiap heartbeat |
+| `--env=NAME` | Pilih environment (Development/Staging/Production) — menang over env var |
+| `--connection-string=CS` | Override connection string (demo pola config-over-argument) |
 | `--fail` | Exit code 1 di akhir (test status Failed) |
 | `--exit=NN` | Custom exit code |
 | `--crash` | Unhandled exception di tengah jalan |
+
+## Demo env var & config per environment
+
+SampleJob dateng dengan 3 file config (`appsettings.json`, `appsettings.Development.json`,
+`appsettings.Staging.json`) yang ikut ke-zip bareng artifact. Precedence config-nya
+(tinggi ke rendah):
+
+1. **Argumen** `--connection-string=...` — config-over-argument
+2. **Environment variables** dari field *Environment Variables* per job (JSON di UI/API) —
+   .NET convention pakai `__`: `ConnectionStrings__Default` menimpa `ConnectionStrings:Default`
+3. **`appsettings.{ENV}.json`** — file per environment, dipilih lewat env `DOTNET_ENVIRONMENT`
+   (atau argumen `--env=NAME`, atau default `Production`)
+4. **`appsettings.json`** — baked-in
+
+Contoh: bikin job dengan Environment Variables:
+
+```json
+{
+  "DOTNET_ENVIRONMENT": "Staging",
+  "ConnectionStrings__Default": "Server=B; Database=ProdDb; User Id=svc; Password=...;"
+}
+```
+
+Log run-nya nanti nunjukin: `appsettings.Staging.json` kebaca (`ApiKey=staging-key-xyz`) dan
+connection string dari env var menang (`Server=B`), plus `TZ`/`SCHEDULER_*` yang di-inject
+scheduler. Password otomatis ke-mask (`Password=***`) di log.
