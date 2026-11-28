@@ -1,0 +1,8 @@
+﻿=== SampleJob started at 2026-11-12T08:04:02.0293940+07:00 (tz=Asia/Jakarta) ===
+[args] received 2 argument(s): [--duration=2, --tag=cek komentar baru]
+[args] duration=2s interval=1s tag='cek komentar baru' fail=False crash=False
+[config] pake connection bawaan appsettings.json (argumen gak dikirim)
+[08:04:03] heartbeat 1/2 tag=cek komentar baru (pid 11207)
+[08:04:03] stderr: sample diagnostic line 0
+[08:04:04] heartbeat 2/2 tag=cek komentar baru (pid 11207)
+=== SampleJob finished: 2 heartbeat(s) ===

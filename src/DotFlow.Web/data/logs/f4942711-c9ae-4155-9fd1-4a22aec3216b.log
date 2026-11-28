@@ -1,0 +1,6 @@
+﻿=== HelloJob started at 2026-11-05T20:06:25.801963+07:00[Asia/Jakarta] (TZ=Asia/Jakarta) ===
+[args] received 1 argument(s): --tag=from-scheduler
+[20:06:26.814597] heartbeat 1/3 (pid 5577)
+[20:06:27.838021] heartbeat 2/3 (pid 5577)
+[20:06:28.843426] heartbeat 3/3 (pid 5577)
+done

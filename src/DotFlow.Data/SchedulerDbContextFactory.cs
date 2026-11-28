@@ -1,0 +1,54 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+
+namespace DotFlow.Data;
+
+/// <summary>
+/// Design-time factory buat `dotnet ef`. Provider/connection dibaca dari env:
+///   SCHEDULER_DB_PROVIDER = Sqlite | Postgres | SqlServer   (default Sqlite)
+///   SCHEDULER_DB_CONNECTION = connection string              (default data/scheduler.db buat Sqlite)
+/// </summary>
+public class DotFlowDbContextFactory : IDesignTimeDbContextFactory<DotFlowDbContext>
+{
+    public DotFlowDbContext CreateDbContext(string[] args)
+    {
+        var provider = ParseProvider(Environment.GetEnvironmentVariable("SCHEDULER_DB_PROVIDER"));
+        var connection = Environment.GetEnvironmentVariable("SCHEDULER_DB_CONNECTION")
+                         ?? Path.Combine("data", "scheduler.db");
+        return new DotFlowDbContext(DbContextConfigurator.BuildOptions(provider, connection).Options);
+    }
+
+    public static DatabaseProvider ParseProvider(string? value) =>
+        Enum.TryParse<DatabaseProvider>(value, ignoreCase: true, out var p) ? p : DatabaseProvider.Sqlite;
+}
+
+/// <summary>Nentuin provider EF Core dari konfigurasi.</summary>
+public static class DbContextConfigurator
+{
+    public static DbContextOptionsBuilder Configure(
+        DbContextOptionsBuilder builder, DatabaseProvider provider, string connectionString)
+    {
+        switch (provider)
+        {
+            case DatabaseProvider.Postgres:
+                builder.UseNpgsql(connectionString);
+                break;
+            case DatabaseProvider.SqlServer:
+                builder.UseSqlServer(connectionString);
+                break;
+            default:
+                // Terima path file mentah biar gampang
+                var sqliteConn = connectionString.Contains('=')
+                    ? connectionString
+                    : $"Data Source={connectionString}";
+                builder.UseSqlite(sqliteConn);
+                break;
+        }
+        return builder;
+    }
+
+    public static DbContextOptionsBuilder<DotFlowDbContext> BuildOptions(
+        DatabaseProvider provider, string connectionString) =>
+        (DbContextOptionsBuilder<DotFlowDbContext>)Configure(
+            new DbContextOptionsBuilder<DotFlowDbContext>(), provider, connectionString);
+}

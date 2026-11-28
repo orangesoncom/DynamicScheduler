@@ -1,0 +1,138 @@
+@page "{id:guid}"
+@model DotFlow.Web.Pages.Jobs.DetailModel
+@{
+    ViewData["Title"] = Model.Job.Name;
+}
+
+<div class="page-header">
+    <div>
+        <div class="d-flex align-items-center gap-2">
+            <a asp-page="/Jobs/Index" class="muted" style="text-decoration:none">← Jobs</a>
+        </div>
+        <h1 class="page-title mt-1">@Model.Job.Name</h1>
+        <div class="page-subtitle">
+            <span class="cron-code">@Model.Job.CronExpression</span>
+            <span class="ms-1">@CronDescriber.Describe(Model.Job.CronExpression)</span>
+            <span class="muted"> · 🌏 @Model.Job.TimeZoneId</span>
+        </div>
+    </div>
+    <div class="btn-row">
+        <form method="post" asp-page-handler="Run" asp-route-id="@Model.Job.Id" class="d-inline">
+            <button class="btn btn-run" type="submit" disabled="@(Model.IsRunning)">
+                @(Model.IsRunning ? "● Running…" : "▶ Run Now")
+            </button>
+        </form>
+        <a class="btn btn-outline" asp-page="/Jobs/Edit" asp-route-id="@Model.Job.Id">Edit</a>
+    </div>
+</div>
+
+@if (TempData["FlashError"] is string flash)
+{
+    <div class="alert alert-danger">@flash</div>
+}
+
+<div class="stat-grid">
+    <div class="stat-card">
+        <div class="stat-label">Status</div>
+        @if (Model.IsRunning)
+        {
+            <div class="mt-2"><span class="badge-soft running">Running · @Model.ActiveRun?.TriggerType</span></div>
+        }
+        else
+        {
+            <div class="mt-2"><span class="badge-soft neutral">Idle</span></div>
+        }
+        <div class="cron-desc mt-2 mono">@Model.Job.EntryType · @Model.Job.EntryFileName</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-label">Upcoming Runs (@Model.Job.TimeZoneId)</div>
+        <div class="mt-2 mono" style="font-size:12.5px; line-height:1.9">
+            @if (Model.NextOccurrencesLocal.Count == 0)
+            {
+                <span class="muted">—</span>
+            }
+            @foreach (var occ in Model.NextOccurrencesLocal)
+            {
+                <div>@occ</div>
+            }
+        </div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-label">Configuration</div>
+        <div class="mt-2" style="font-size:13px; line-height:2">
+            <div>Enabled: <strong>@(Model.Job.Enabled ? "yes" : "no")</strong></div>
+            <div>Timeout: <strong>@(Model.Job.TimeoutMinutes?.ToString() ?? "none")</strong></div>
+            <div>Args: <span class="mono">@Model.Job.Arguments</span></div>
+        </div>
+    </div>
+</div>
+
+<div class="d-flex justify-content-between align-items-center mb-2">
+    <h2 class="page-title" style="font-size:17px">Run History</h2>
+    <span class="tz-note">times in @Model.Job.TimeZoneId</span>
+</div>
+
+<div class="table-wrap">
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Started</th>
+                <th>Trigger</th>
+                <th>Status</th>
+                <th>Exit</th>
+                <th>Duration</th>
+                <th class="text-end">Output</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var run in Model.RecentRuns)
+            {
+                <tr>
+                    <td class="mono">@Model.LocalTime(run.StartedAt)</td>
+                    <td>
+                        <span class="badge-soft @(run.TriggerType == TriggerType.Cron ? "info" : "neutral")">@run.TriggerType</span>
+                        @if (run.ExecutedOnDaemonId is not null)
+                        {
+                            <span class="badge-soft neutral" title="Dieksekusi remote di daemon ini">☁ @Model.DaemonName(run.ExecutedOnDaemonId)</span>
+                        }
+                    </td>
+                    <td>
+                        @{
+                            var cls = run.Status switch
+                            {
+                                RunStatus.Success => "success",
+                                RunStatus.Failed => "danger",
+                                RunStatus.Timeout => "danger",
+                                RunStatus.Cancelled => "neutral",
+                                RunStatus.Running => "running",
+                                _ => "info"
+                            };
+                        }
+                        <span class="badge-soft @cls">@run.Status</span>
+                    </td>
+                    <td class="mono">@(run.ExitCode?.ToString() ?? "—")</td>
+                    <td class="mono">
+                        @if (run.FinishedAt is not null)
+                        {
+                            @($"{(run.FinishedAt - run.StartedAt)!.Value.TotalSeconds:F1}s")
+                        }
+                        else
+                        {
+                            <span class="muted">—</span>
+                        }
+                    </td>
+                    <td class="text-end">
+                        <a class="btn btn-sm btn-outline" asp-page="/Jobs/RunLive" asp-route-runId="@run.Id">View</a>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (Model.RecentRuns.Count == 0)
+    {
+        <div class="empty-state">
+            <div class="icon">⚡</div>
+            <p class="mb-0">No runs yet — trigger one manually or wait for the cron schedule.</p>
+        </div>
+    }
+</div>

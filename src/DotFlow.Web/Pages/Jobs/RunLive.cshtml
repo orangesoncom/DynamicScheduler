@@ -1,0 +1,79 @@
+@page "{runId:guid}"
+@model DotFlow.Web.Pages.Jobs.RunLiveModel
+@{
+    ViewData["Title"] = "Run Output";
+}
+
+<div class="page-header">
+    <div>
+        <div><a asp-page="/Jobs/Detail" asp-route-id="@Model.Job.Id" class="muted" style="text-decoration:none">← @Model.Job.Name</a></div>
+        <h1 class="page-title mt-1">Run Output</h1>
+        <div class="page-subtitle">
+            <span class="badge-soft @(Model.Run.TriggerType == TriggerType.Cron ? "info" : "neutral")">@Model.Run.TriggerType</span>
+            <span class="ms-2 mono">started @Model.LocalTime(Model.Run.StartedAt) (@Model.Job.TimeZoneId)</span>
+        </div>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <span id="run-status" class="badge-soft @(Model.Run.Status == RunStatus.Running ? "running" : Model.Run.Status == RunStatus.Success ? "success" : "danger")">@Model.Run.Status</span>
+    </div>
+</div>
+
+<div class="terminal" id="log"></div>
+
+<div class="d-flex align-items-center justify-content-between mt-2">
+    <div class="form-check form-switch">
+        <input class="form-check-input" type="checkbox" id="autoscroll" checked />
+        <label class="form-check-label tz-note" for="autoscroll">Auto-scroll</label>
+    </div>
+    <span class="tz-note mono">job tz: @Model.Job.TimeZoneId</span>
+</div>
+
+@section Scripts {
+<script>
+    const runId = '@Model.Run.Id';
+    const initialStatus = '@Model.Run.Status';
+    const logEl = document.getElementById('log');
+    const statusEl = document.getElementById('run-status');
+    const autoScrollEl = document.getElementById('autoscroll');
+
+    function appendLine(text, cls) {
+        const span = document.createElement('span');
+        if (cls) span.className = cls;
+        span.textContent = text + '\n';
+        logEl.appendChild(span);
+        if (autoScrollEl.checked) logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function setFinished(label, cls) {
+        statusEl.textContent = label;
+        statusEl.className = 'badge-soft ' + cls;
+    }
+
+    function connect() {
+        const es = new EventSource(`/api/runs/${runId}/logs`);
+        es.addEventListener('stdout', e => appendLine(e.data, 'stdout'));
+        es.addEventListener('stderr', e => appendLine(e.data, 'stderr'));
+        es.addEventListener('log', e => appendLine(e.data, e.data.startsWith('[scheduler]') ? 'sched' : 'stdout'));
+        es.addEventListener('status', e => { statusEl.textContent = e.data; statusEl.className = 'badge-soft running'; });
+        es.addEventListener('exited', e => {
+            const m = e.data.match(/status=(\w+)/);
+            const code = e.data.match(/exitCode=(-?\d+)/);
+            const label = m ? m[1] : 'Finished';
+            setFinished(label, label === 'Success' ? 'success' : label === 'Running' ? 'running' : 'danger');
+            if (code && code[1] !== '') appendLine(`── process exited with code ${code[1]} ──`, 'exit-line');
+            es.close();
+        });
+        es.onerror = () => es.close();
+    }
+
+    if (initialStatus === 'Running' || initialStatus === 'Pending') {
+        connect();
+    } else {
+        // finished — snapshot via fetch, color stderr by retrieving from API
+        fetch(`/api/runs/${runId}/logs`).then(r => r.text()).then(text => {
+            text.split('\n').forEach(l => appendLine(l, l.includes('stderr:') ? 'stderr' : 'stdout'));
+            setFinished(initialStatus, initialStatus === 'Success' ? 'success' : 'danger');
+        });
+    }
+</script>
+}

@@ -1,0 +1,7 @@
+﻿=== SampleJob started at 2026-11-04T13:24:04.5395200+07:00 (tz=Asia/Jakarta) ===
+[args] received 2 argument(s): [--duration=2, --tag=rearm]
+[args] duration=2s interval=1s tag='rearm' fail=False crash=False
+[13:24:05] heartbeat 1/2 tag=rearm (pid 21342)
+[13:24:05] stderr: sample diagnostic line 0
+[13:24:06] heartbeat 2/2 tag=rearm (pid 21342)
+=== SampleJob finished: 2 heartbeat(s) ===

@@ -1,0 +1,15 @@
+[daemon] process started on daemon host
+=== SampleJob mulai di 2026-11-28T19:12:57.8698280+07:00 (tz=Asia/Jakarta) ===
+[args] nerima 1 argumen: [--duration=120]
+[args] duration=120s interval=1s tag='' fail=False crash=False
+[env] environment: Production (sumber: default (Production))
+[config] Sample:ApiKey     = prod-key-default
+[config] Sample:Endpoint   = https://api.prod.example
+[config] Sample:Verbose    = False
+[config] ConnectionStrings:Default (dari appsettings*) = Server=A; Database=ProdDb; User Id=svc; Password=***;
+[config] connection: pake dari config files (argumen gak dikirim)
+[env] TZ=Asia/Jakarta | SCHEDULER_JOB_ID=0fd0e261-0b40-4159-addd-dc1d45c7f45b | SCHEDULER_RUN_ID=4d7b291e-0f7a-421f-8ef0-63206b37423c
+[19:12:58] heartbeat 1/120 (pid 6097)
+[19:12:58] stderr: sample diagnostic line 0
+[19:12:59] heartbeat 2/120 (pid 6097)
+[19:13:00] heartbeat 3/120 (pid 6097)

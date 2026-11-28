@@ -1,0 +1,128 @@
+@page "{id:guid}"
+@model DotFlow.Web.Pages.Jobs.EditModel
+@{
+    ViewData["Title"] = $"Edit {Model.Job.Name}";
+}
+
+<h1 class="page-title">Edit Job</h1>
+<div class="page-subtitle mb-3">@Model.Job.Name</div>
+
+@if (Model.ErrorMessage is not null)
+{
+    <div class="alert alert-danger">@Model.ErrorMessage</div>
+}
+
+<form method="post" enctype="multipart/form-data" class="form-panel">
+    <input type="hidden" asp-for="Id" />
+    <div class="row g-3">
+        <div class="col-md-6">
+            <label class="form-label">Name</label>
+            <input asp-for="Name" class="form-control" required />
+        </div>
+        <div class="col-md-6">
+            <label class="form-label">Cron Expression <span class="text-muted">(6 fields, with seconds)</span></label>
+            <input asp-for="CronExpression" class="form-control font-monospace" id="cronInput" required />
+            <div class="cron-preview" id="cronDescription"></div>
+        </div>
+        <div class="col-md-6">
+            <label class="form-label">Time Zone</label>
+            <select asp-for="TimeZoneId" class="form-select" id="tzSelect">
+                <option value="Asia/Jakarta">🌏 Asia/Jakarta (WIB)</option>
+                <option value="Asia/Singapore">Asia/Singapore</option>
+                <option value="Asia/Tokyo">Asia/Tokyo</option>
+                <option value="Europe/London">Europe/London</option>
+                <option value="America/New_York">America/New_York</option>
+                <option value="UTC">UTC</option>
+            </select>
+        </div>
+        <div class="col-md-6">
+            <label class="form-label">Timeout (minutes, optional)</label>
+            <input asp-for="TimeoutMinutes" class="form-control" type="number" min="1" />
+        </div>
+        <div class="col-12">
+            <label class="form-label">Arguments</label>
+            <input asp-for="Arguments" class="form-control font-monospace" />
+        </div>
+        <div class="col-12">
+            <label class="form-label">Environment Variables <span class="text-muted">(JSON)</span></label>
+            <input asp-for="EnvironmentVariables" class="form-control font-monospace" />
+        </div>
+        <div class="col-md-4">
+            <label class="form-label">Entry Type</label>
+            <select asp-for="EntryType" class="form-select">
+                <option value="DotnetDll">DotnetDll</option>
+                <option value="JavaJar">JavaJar</option>
+                <option value="NativeExecutable">NativeExecutable</option>
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label">Entry OS <span class="text-muted">(native only)</span></label>
+            <select asp-for="EntryOS" class="form-select">
+                <option value=""></option>
+                <option value="win">win</option>
+                <option value="linux">linux</option>
+                <option value="osx">osx</option>
+            </select>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label">Entry File</label>
+            <input asp-for="EntryFileName" class="form-control font-monospace" />
+        </div>
+        <div class="col-md-8">
+            <label class="form-label">Run On <span class="text-muted">(where the process executes)</span></label>
+            <select asp-for="TargetDaemonId" class="form-select">
+                <option value="">🖥 Lokal (server ini)</option>
+                @foreach (var d in Model.Daemons)
+                {
+                    <option value="@d.Id">☁ @d.Name @(d.Online ? "🟢" : "🔴")</option>
+                }
+            </select>
+            <div class="form-text">Remote: artifact di-pull daemon, log &amp; status tetap tampil di sini.</div>
+        </div>
+        <div class="col-md-8">
+            <label class="form-label">Replace Artifact (zip, optional)</label>
+            <input asp-for="Artifact" class="form-control" type="file" accept=".zip" />
+        </div>
+        <div class="col-md-4 d-flex align-items-end">
+            <div class="form-check form-switch">
+                <input asp-for="Enabled" class="form-check-input" role="switch" />
+                <label class="form-check-label" asp-for="Enabled">Enabled</label>
+            </div>
+        </div>
+        <div class="col-12 divider"></div>
+        <div class="col-12 d-flex gap-2">
+            <button type="submit" class="btn btn-primary">Save Changes</button>
+            <a class="btn btn-outline" asp-page="/Jobs/Detail" asp-route-id="@Model.Id">Cancel</a>
+        </div>
+    </div>
+</form>
+
+@section Scripts {
+<script>
+    const cronInput = document.getElementById('cronInput');
+    const cronDesc = document.getElementById('cronDescription');
+    const tzSelect = document.getElementById('tzSelect');
+    let debounceTimer;
+
+    async function preview() {
+        const expr = cronInput.value.trim();
+        if (!expr) { cronDesc.textContent = ''; cronDesc.className = 'cron-preview'; return; }
+        try {
+            const res = await fetch(`/api/cron/describe?expression=${encodeURIComponent(expr)}`);
+            if (res.ok) {
+                const d = await res.json();
+                cronDesc.textContent = '⏰ ' + d.description + (tzSelect?.value ? ` — ${tzSelect.value}` : '');
+                cronDesc.className = 'cron-preview ok';
+            } else {
+                const e = await res.json();
+                cronDesc.textContent = '✖ ' + e.error;
+                cronDesc.className = 'cron-preview err';
+            }
+        } catch { cronDesc.textContent = '(preview unavailable)'; cronDesc.className = 'cron-preview'; }
+    }
+
+    cronInput.addEventListener('input', () => { clearTimeout(debounceTimer); debounceTimer = setTimeout(preview, 300); });
+    tzSelect?.addEventListener('change', preview);
+    cronInput.dispatchEvent(new Event('input'));
+</script>
+}

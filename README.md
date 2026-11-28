@@ -1,6 +1,6 @@
-# Dynamic Scheduler
+# dotFlow
 
-Scheduler berbasis .NET yang **dinamis**: tambah/edit/hapus job lewat Web UI atau API tanpa restart. Job berupa aplikasi console .NET (atau executable lain) yang di-upload sebagai **zip artifact**, dijadwalkan dengan **cron expression** (6 field, dengan detik), dan output-nya bisa di-**stream real-time**.
+dotFlow — scheduler berbasis .NET yang **dinamis**: tambah/edit/hapus job lewat Web UI atau API tanpa restart. Job berupa aplikasi console .NET (atau executable lain) yang di-upload sebagai **zip artifact**, dijadwalkan dengan **cron expression** (6 field, dengan detik), dan output-nya bisa di-**stream real-time**.
 
 ## Fitur
 
@@ -21,9 +21,9 @@ Scheduler berbasis .NET yang **dinamis**: tambah/edit/hapus job lewat Web UI ata
 
 ```
 src/
-  Scheduler.Web/    # ASP.NET Core: API + Razor Pages UI
-  Scheduler.Core/   # Scheduler engine, process runner, SSE registry
-  Scheduler.Data/   # EF Core + SQLite
+  DotFlow.Web/    # ASP.NET Core: API + Razor Pages UI
+  DotFlow.Core/   # Engine inti (scheduling, process runner, SSE registry), daemon registry
+  DotFlow.Data/   # EF Core + SQLite
 samples/
   SampleJob/        # Contoh job console app buat di-upload
 data/
@@ -59,7 +59,7 @@ Migrations untuk provider lain di-generate dengan env var, contoh Postgres:
 ```bash
 SCHEDULER_DB_PROVIDER=Postgres \
 SCHEDULER_DB_CONNECTION="Host=localhost;Database=scheduler;Username=postgres;Password=postgres" \
-dotnet ef migrations add InitialPostgres --project src/Scheduler.Data --startup-project src/Scheduler.Web
+dotnet ef migrations add InitialPostgres --project src/DotFlow.Data --startup-project src/DotFlow.Web
 ```
 
 (Migrations apply otomatis saat startup, jadi begitu schema-nya di-generate per provider, deploy tinggal jalan. Database SQLite dan folder `data/` dibuat otomatis saat pertama kali jalan — gak perlu setup apa pun.)
@@ -67,7 +67,7 @@ dotnet ef migrations add InitialPostgres --project src/Scheduler.Data --startup-
 ## Menjalankan
 
 ```bash
-dotnet run --project src/Scheduler.Web --urls http://localhost:5099
+dotnet run --project src/DotFlow.Web --urls http://localhost:5099
 ```
 
 Buka `http://localhost:5099` — dashboard job.
@@ -219,7 +219,7 @@ proses job dieksekusi di sana, tapi job, cron, log, dan riwayat run tetap dikelo
 ```
 ┌─────────────────────────┐          ┌──────────────────────────┐
 │ SERVER A (Orchestrator)  │          │ SERVER B (Daemon/Worker) │
-│  UI + API + cron + DB    │ ◄──────── │  Scheduler.Daemon        │
+│  UI + API + cron + DB    │ ◄──────── │  DotFlow.Daemon        │
 │  satu sumber kebenaran   │ ────────► │  eksekusi proses lokal   │
 └─────────────────────────┘          └──────────────────────────┘
    komando via long-poll (daemon pull) + artifact/log via HTTP
@@ -239,7 +239,7 @@ proses job dieksekusi di sana, tapi job, cron, log, dan riwayat run tetap dikelo
 2. **Start daemon di server B**:
 
    ```
-   dotnet Scheduler.Daemon.dll --orchestrator=http://server-a:5099 --token=<token> --name=server-b
+   dotnet DotFlow.Daemon.dll --orchestrator=http://server-a:5099 --token=<token> --name=server-b
    ```
 
    Daemon tanpa DB (stateless), cuma butuh akses **outbound** ke orchestrator (aman di belakang NAT).

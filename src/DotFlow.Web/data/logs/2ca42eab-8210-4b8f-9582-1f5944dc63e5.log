@@ -1,0 +1,2 @@
+﻿Error: Could not find or load main class .Users.hendi.Projects.BnplJobs.src.Scheduler.Web.data.artifacts.dbb8161c-0012-4bf4-97e2-c9bfabc0d39f.hello.jar
+Caused by: java.lang.ClassNotFoundException: /Users/hendi/Projects/BnplJobs/src/Scheduler/Web/data/artifacts/dbb8161c-0012-4bf4-97e2-c9bfabc0d39f/hello/jar

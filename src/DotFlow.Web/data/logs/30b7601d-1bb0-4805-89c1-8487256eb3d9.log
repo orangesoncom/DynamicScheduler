@@ -1,0 +1,8 @@
+﻿=== SampleJob started at 2026-11-05T20:51:50.3951910+07:00 (tz=Asia/Jakarta) ===
+[args] received 3 argument(s): [--duration=2, --connection-string=Server=B; Database=ProdDb; User Id=svc; Password=Secret#1;, --tag=hello world]
+[args] duration=2s interval=1s tag='hello world' fail=False crash=False
+[config] connection string OVERRIDDEN via argument -> Server=B; Database=ProdDb; User Id=svc; Password=***;
+[20:51:51] heartbeat 1/2 tag=hello world (pid 6055)
+[20:51:51] stderr: sample diagnostic line 0
+[20:51:52] heartbeat 2/2 tag=hello world (pid 6055)
+=== SampleJob finished: 2 heartbeat(s) ===

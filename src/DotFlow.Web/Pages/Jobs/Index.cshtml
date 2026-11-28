@@ -1,0 +1,133 @@
+@page
+@model DotFlow.Web.Pages.Jobs.IndexModel
+@{
+    ViewData["Title"] = "Jobs";
+}
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Jobs</h1>
+        <div class="page-subtitle">Scheduled workloads — times shown in each job's time zone</div>
+    </div>
+</div>
+
+<div class="stat-grid">
+    <div class="stat-card">
+        <div class="stat-value">@Model.Jobs.Count</div>
+        <div class="stat-label">Total Jobs</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">@Model.Jobs.Count(j => j.Enabled)</div>
+        <div class="stat-label">Enabled</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value warn">@Model.Jobs.Count(j => j.IsRunning)</div>
+        <div class="stat-label">Running Now</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value err">@Model.Jobs.Count(j => j.LastStatus == DotFlow.Data.Entities.RunStatus.Failed || j.LastStatus == DotFlow.Data.Entities.RunStatus.Timeout)</div>
+        <div class="stat-label">Last Failed</div>
+    </div>
+</div>
+
+@if (Model.Jobs.Count == 0)
+{
+    <div class="table-wrap">
+        <div class="empty-state">
+            <div class="icon">📭</div>
+            <h5>No jobs yet</h5>
+            <p>Create your first job — upload a zip artifact, set a cron schedule, and you're good to go.</p>
+            <a class="btn btn-primary" asp-page="/Jobs/Create">+ Create your first job</a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Job</th>
+                    <th>Schedule</th>
+                    <th>Next Run</th>
+                    <th>Last Run</th>
+                    <th>Status</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var job in Model.Jobs)
+                {
+                    <tr>
+                        <td>
+                            <a class="job-name" asp-page="/Jobs/Detail" asp-route-id="@job.Id">@job.Name</a>
+                            <div class="cron-desc mono">@job.EntryFileName</div>
+                        </td>
+                        <td>
+                            <span class="cron-code">@job.CronExpression</span>
+                            <div class="cron-desc">@job.CronDescription</div>
+                        </td>
+                        <td>
+                            @if (job.Enabled && job.NextRunAtLocal is not null)
+                            {
+                                <span class="mono">@job.NextRunAtLocal</span>
+                                <div class="cron-desc">@job.TimeZoneId</div>
+                            }
+                            else if (!job.Enabled)
+                            {
+                                <span class="muted">—</span>
+                                <div class="cron-desc">disabled</div>
+                            }
+                        </td>
+                        <td>
+                            @if (job.LastRunAtLocal is not null)
+                            {
+                                <span class="mono">@job.LastRunAtLocal</span>
+                                <div class="cron-desc">@job.LastTrigger</div>
+                            }
+                            else
+                            {
+                                <span class="muted">never</span>
+                            }
+                        </td>
+                        <td>
+                            @if (job.IsRunning)
+                            {
+                                <span class="badge-soft running">Running · @job.ActiveTrigger</span>
+                            }
+                            else if (job.LastStatus is not null)
+                            {
+                                var cls = job.LastStatus switch
+                                {
+                                    DotFlow.Data.Entities.RunStatus.Success => "success",
+                                    DotFlow.Data.Entities.RunStatus.Failed => "danger",
+                                    DotFlow.Data.Entities.RunStatus.Timeout => "danger",
+                                    DotFlow.Data.Entities.RunStatus.Cancelled => "neutral",
+                                    _ => "info"
+                                };
+                                <span class="badge-soft @cls">@job.LastStatus</span>
+                            }
+                            else
+                            {
+                                <span class="badge-soft neutral">idle</span>
+                            }
+                        </td>
+                        <td class="text-end">
+                            <div class="btn-row">
+                                <a class="btn btn-sm btn-outline" asp-page="/Jobs/Detail" asp-route-id="@job.Id">Open</a>
+                                <a class="btn btn-sm btn-outline" asp-page="/Jobs/Edit" asp-route-id="@job.Id">Edit</a>
+                                <form method="post" asp-page-handler="Toggle" asp-route-id="@job.Id" class="d-inline">
+                                    <button class="btn btn-sm btn-outline" type="submit">@(job.Enabled ? "Disable" : "Enable")</button>
+                                </form>
+                                <form method="post" asp-page-handler="Delete" asp-route-id="@job.Id" class="d-inline"
+                                      onsubmit="return confirm('Delete this job and its history?');">
+                                    <button class="btn btn-sm btn-danger-outline" type="submit">Delete</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}

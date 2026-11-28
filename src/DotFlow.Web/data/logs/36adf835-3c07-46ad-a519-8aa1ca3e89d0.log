@@ -1,0 +1,14 @@
+﻿=== SampleJob mulai di 2026-11-28T15:52:56.0061550+07:00 (tz=Asia/Jakarta) ===
+[args] nerima 1 argumen: [--duration=2]
+[args] duration=2s interval=1s tag='' fail=False crash=False
+[env] environment: Staging (sumber: env var DOTNET_ENVIRONMENT)
+[config] Sample:ApiKey     = staging-key-xyz
+[config] Sample:Endpoint   = https://api.staging.example
+[config] Sample:Verbose    = True
+[config] ConnectionStrings:Default (dari appsettings*) = Server=B; Database=ProdDb; User Id=svc; Password=***;
+[config] connection: pake dari config files (argumen gak dikirim)
+[env] TZ=Asia/Jakarta | SCHEDULER_JOB_ID=e505c89e-10a2-4d5b-a661-714bb5dd9706 | SCHEDULER_RUN_ID=36adf835-3c07-46ad-a519-8aa1ca3e89d0
+[15:52:57] heartbeat 1/2 (pid 2506)
+[15:52:57] stderr: sample diagnostic line 0
+[15:52:58] heartbeat 2/2 (pid 2506)
+=== SampleJob finished: 2 heartbeat(s) ===
