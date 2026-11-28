@@ -325,6 +325,25 @@ public static class JobsApi
             job.TimeoutMinutes = t > 0 ? t : null;
         }
 
+        // Target daemon: kosong/"local" = jalan lokal di orchestrator; GUID = jalan remote di daemon itu
+        if (form.ContainsKey("targetDaemon") || form.ContainsKey("targetDaemonId"))
+        {
+            var raw = Get("targetDaemon", "targetDaemonId");
+            if (string.IsNullOrWhiteSpace(raw) || raw == "local")
+            {
+                job.TargetDaemonId = null;
+            }
+            else if (Guid.TryParse(raw, out var daemonId))
+            {
+                job.TargetDaemonId = daemonId;
+            }
+            else
+            {
+                return (false, "targetDaemon must be a daemon id (GUID), 'local', or empty", null);
+            }
+        }
+
         return (true, null, job);
     }
 }
+

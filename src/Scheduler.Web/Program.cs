@@ -236,4 +236,68 @@ app.MapGet("/api/jobs/{jobId:guid}/runs", RunsApi.GetRuns)
     .Produces(200)
     .Produces(404);
 
+// ----- Daemons API (remote execution) -----
+app.MapPost("/api/daemons", DaemonsApi.Register)
+    .WithSummary("Register a daemon (worker)")
+    .WithDescription("""
+        Registers a new daemon and returns its **token** — shown only once (only the SHA-256
+        hash is stored). Start the daemon on the worker server with:
+
+        `dotnet Scheduler.Daemon.dll --orchestrator=http://this-server:5099 --token=<token> --name=<name>`
+
+        Name must be unique (e.g. `server-b`).
+        """)
+    .WithTags("Daemons")
+    .Produces(201)
+    .Produces(400)
+    .Produces(409);
+
+app.MapGet("/api/daemons", DaemonsApi.GetAll)
+    .WithSummary("List registered daemons")
+    .WithDescription("Includes computed `online` status (heartbeat within the last 30s) and how many jobs target each daemon.")
+    .WithTags("Daemons")
+    .Produces(200);
+
+app.MapDelete("/api/daemons/{id:guid}", DaemonsApi.Delete)
+    .WithSummary("Delete a daemon (revoke its token)")
+    .WithDescription("Jobs targeting this daemon fall back to local execution.")
+    .WithTags("Daemons")
+    .Produces(204)
+    .Produces(404);
+
+// ----- Daemon endpoints (dipanggil oleh daemon; wajib header X-Daemon-Token) -----
+app.MapPost("/api/daemon/heartbeat", DaemonsApi.Heartbeat)
+    .WithSummary("[daemon] Heartbeat + long-poll commands")
+    .WithDescription("""
+        Called by the daemon in a loop. Long-polls up to 25s waiting for a command
+        (`run` or `cancel`); returns an empty array on timeout. Doubles as liveness signal —
+        `LastSeenAt` is updated on every call.
+        """)
+    .WithTags("Daemon")
+    .Produces(200)
+    .Produces(401);
+
+app.MapGet("/api/daemon/artifact/{jobId:guid}", DaemonsApi.DownloadArtifact)
+    .WithSummary("[daemon] Download job artifact zip")
+    .WithTags("Daemon")
+    .Produces(200)
+    .Produces(401)
+    .Produces(404);
+
+app.MapPost("/api/daemon/logs", DaemonsApi.UploadLogs)
+    .WithSummary("[daemon] Upload a batch of log lines")
+    .WithDescription("Body: `{ \"runId\": \"...\", \"lines\": [{\"text\":\"...\",\"isError\":false}] }` — lines are appended to the run's log file and relayed to SSE subscribers.")
+    .WithTags("Daemon")
+    .Produces(200)
+    .Produces(401)
+    .Produces(404);
+
+app.MapPost("/api/daemon/run-complete", DaemonsApi.RunComplete)
+    .WithSummary("[daemon] Report run finished (exit code)")
+    .WithDescription("Body: `{ \"runId\":\"...\", \"status\":\"success|failed|cancelled|timeout\", \"exitCode\":0, \"errorMessage\":\"...\" }`")
+    .WithTags("Daemon")
+    .Produces(200)
+    .Produces(401)
+    .Produces(404);
+
 app.Run();

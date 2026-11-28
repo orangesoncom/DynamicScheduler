@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Cronos;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Scheduler.Core.Daemons;
 using Scheduler.Core.Execution;
 using Scheduler.Core.Streaming;
 using Scheduler.Data;
@@ -15,12 +16,15 @@ namespace Scheduler.Core.Scheduling;
 /// - Satu timer per job yang enabled (timer-nya independen => job beda jalan PARALEL).
 /// - Serial-per-job: run baru (cron maupun manual) ditolak/di-skip selama job yang sama masih punya run aktif.
 /// - Dinamis: job bisa ditambah/diedit/di-disable pas runtime tanpa restart.
+/// - Remote execution: job dengan TargetDaemonId di-dispatch ke daemon (proses jalan di server daemon,
+///   log & status tetap dikelola di sini — orchestrator tetap sumber kebenaran).
 /// </summary>
 public class SchedulerEngine : IDisposable
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ProcessRunner _runner;
     private readonly RunRegistry _registry;
+    private readonly DaemonRegistry _daemons;
     private readonly ILogger<SchedulerEngine> _logger;
     private readonly ILoggerFactory _loggerFactory;
 
@@ -34,17 +38,21 @@ public class SchedulerEngine : IDisposable
 
     private readonly ConcurrentDictionary<Guid, JobTimer> _timers = new();
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _runCts = new();
+    // runId -> daemonId: run remote yang lagi jalan (buat routing cancel ke daemon yang bener)
+    private readonly ConcurrentDictionary<Guid, Guid> _remoteRuns = new();
 
     public SchedulerEngine(
         IServiceScopeFactory scopeFactory,
         ProcessRunner runner,
         RunRegistry registry,
+        DaemonRegistry daemons,
         ILogger<SchedulerEngine> logger,
         ILoggerFactory loggerFactory)
     {
         _scopeFactory = scopeFactory;
         _runner = runner;
         _registry = registry;
+        _daemons = daemons;
         _logger = logger;
         _loggerFactory = loggerFactory;
     }
@@ -237,7 +245,49 @@ public class SchedulerEngine : IDisposable
         if (conflict is not null)
             throw new JobRunningException(job.Id, conflict);
 
-        var run = new JobRun
+        // ---------- Remote execution: dispatch ke daemon ----------
+        if (job.TargetDaemonId is { } daemonId)
+        {
+            var run = new JobRun
+            {
+                Id = runId,
+                JobId = job.Id,
+                TriggerType = trigger,
+                Status = RunStatus.Pending, // masih nunggu daemon ambil komando
+                StartedAt = DateTime.UtcNow,
+                ExecutedOnDaemonId = daemonId,
+                LogFilePath = Path.Combine("data", "logs", $"{runId}.log")
+            };
+
+            // Simpan run dulu, baru enqueue — biar gak ada komando yang ngambang tanpa record DB
+            await using (var scope = _scopeFactory.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<SchedulerDbContext>();
+                db.JobRuns.Add(run);
+                await db.SaveChangesAsync();
+            }
+
+            _registry.CreateStream(runId); // SSE viewer bisa di-subscribe dari awal
+            _remoteRuns[runId] = daemonId;
+
+            var artifactUrl = $"/api/daemon/artifact/{job.Id}";
+            var command = DaemonCommand.Run(runId, job.Id, artifactUrl, job.EntryFileName,
+                (int)job.EntryType, job.EntryOS, job.Arguments, job.EnvironmentVariables,
+                job.TimeZoneId, job.TimeoutMinutes);
+
+            _registry.Publish(runId, new RunEvent(runId, RunEventType.Log,
+                $"[scheduler] dispatch ke daemon {daemonId} (menunggu daemon ambil komando)..."));
+
+            if (!_daemons.EnqueueCommand(daemonId, command))
+            {
+                // Daemon gak ada/gak ke-register → gagal cepat dengan pesan jelas, jangan hang di Pending
+                await FailRemoteRunAsync(run, job, $"Daemon {daemonId} tidak ditemukan atau sudah dihapus.");
+            }
+            return run;
+        }
+
+        // ---------- Lokal: jalankan proses di server ini (perilaku lama) ----------
+        var runLocal = new JobRun
         {
             Id = runId,
             JobId = job.Id,
@@ -248,7 +298,7 @@ public class SchedulerEngine : IDisposable
         };
 
         // Persist run + buka file log-nya
-        Directory.CreateDirectory(Path.GetDirectoryName(run.LogFilePath)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(runLocal.LogFilePath)!);
         var cts = new CancellationTokenSource();
         _runCts[runId] = cts;
 
@@ -261,21 +311,21 @@ public class SchedulerEngine : IDisposable
                 await using (var scope2 = _scopeFactory.CreateAsyncScope())
                 {
                     var db = scope2.ServiceProvider.GetRequiredService<SchedulerDbContext>();
-                    db.JobRuns.Add(run);
+                    db.JobRuns.Add(runLocal);
                     await db.SaveChangesAsync().ConfigureAwait(false);
                 }
 
-                var result = await _runner.ExecuteAsync(job, run, _registry, cts.Token).ConfigureAwait(false);
+                var result = await _runner.ExecuteAsync(job, runLocal, _registry, cts.Token).ConfigureAwait(false);
 
-                run.Status = result.Status;
-                run.ExitCode = result.ExitCode;
-                run.ErrorMessage = result.ErrorMessage;
-                run.FinishedAt = DateTime.UtcNow;
+                runLocal.Status = result.Status;
+                runLocal.ExitCode = result.ExitCode;
+                runLocal.ErrorMessage = result.ErrorMessage;
+                runLocal.FinishedAt = DateTime.UtcNow;
 
                 await using (var scope3 = _scopeFactory.CreateAsyncScope())
                 {
                     var db = scope3.ServiceProvider.GetRequiredService<SchedulerDbContext>();
-                    db.JobRuns.Update(run);
+                    db.JobRuns.Update(runLocal);
                     await db.SaveChangesAsync().ConfigureAwait(false);
                 }
 
@@ -285,14 +335,14 @@ public class SchedulerEngine : IDisposable
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Unhandled error executing run {Run} of job {Job}", runId, job.Name);
-                run.Status = RunStatus.Failed;
-                run.ErrorMessage = ex.Message;
-                run.FinishedAt = DateTime.UtcNow;
+                runLocal.Status = RunStatus.Failed;
+                runLocal.ErrorMessage = ex.Message;
+                runLocal.FinishedAt = DateTime.UtcNow;
                 try
                 {
                     await using var scope4 = _scopeFactory.CreateAsyncScope();
                     var db = scope4.ServiceProvider.GetRequiredService<SchedulerDbContext>();
-                    db.JobRuns.Update(run);
+                    db.JobRuns.Update(runLocal);
                     await db.SaveChangesAsync();
                 }
                 catch { }
@@ -317,11 +367,69 @@ public class SchedulerEngine : IDisposable
             }
         });
 
-        return run;
+        return runLocal;
+    }
+
+    // ============ Remote run completion (dipanggil dari DaemonApi) ============
+
+    /// <summary>
+    /// Daemon lapor run udah keluar (exit code / status). Finalize di sini: update DB,
+    /// publish Exited ke subscriber SSE, bebasin slot overlap guard.
+    /// </summary>
+    public async Task<bool> CompleteRemoteRunAsync(Guid runId, RunStatus status, int? exitCode, string? errorMessage)
+    {
+        if (!_remoteRuns.TryRemove(runId, out var daemonId))
+        {
+            _logger.LogWarning("Remote run complete untuk run {Run} yang gak dikenal (mungkin udah final)", runId);
+            return false;
+        }
+
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SchedulerDbContext>();
+        var run = await db.JobRuns.FirstOrDefaultAsync(r => r.Id == runId);
+        if (run is null) return false;
+
+        run.Status = status;
+        run.ExitCode = exitCode;
+        run.ErrorMessage = errorMessage;
+        run.FinishedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+
+        _registry.Publish(runId, new RunEvent(runId, RunEventType.Exited,
+            Status: status.ToString(), ExitCode: exitCode));
+        _registry.EndRun(run.JobId, runId); // bebasin slot overlap guard
+        return true;
+    }
+
+    /// <summary>Tandain run remote gagal (daemon hilang/ditolak). Publish pesan ke log run juga.</summary>
+    private async Task FailRemoteRunAsync(JobRun run, Job job, string reason)
+    {
+        _registry.Publish(run.Id, new RunEvent(run.Id, RunEventType.Log, $"[scheduler] ERROR: {reason}"));
+        run.Status = RunStatus.Failed;
+        run.ErrorMessage = reason;
+        run.FinishedAt = DateTime.UtcNow;
+
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SchedulerDbContext>();
+        db.JobRuns.Update(run);
+        await db.SaveChangesAsync();
+
+        _registry.Publish(run.Id, new RunEvent(run.Id, RunEventType.Exited,
+            Status: RunStatus.Failed.ToString()));
+        _remoteRuns.TryRemove(run.Id, out _);
+        _registry.EndRun(job.Id, run.Id);
     }
 
     public bool TryCancelRun(Guid runId)
     {
+        // Run remote: kirim komando cancel ke daemon-nya (daemon yang KillTree, terus lapor balik
+        // via /api/daemon/run-complete dengan status Cancelled).
+        if (_remoteRuns.TryGetValue(runId, out var daemonId))
+        {
+            _logger.LogInformation("Cancelling remote run {Run} via daemon {Daemon}", runId, daemonId);
+            return _daemons.EnqueueCommand(daemonId, DaemonCommand.Cancel(runId));
+        }
+
         if (_runCts.TryGetValue(runId, out var cts))
         {
             cts.Cancel();

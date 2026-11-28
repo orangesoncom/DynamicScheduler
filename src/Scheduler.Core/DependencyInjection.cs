@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Scheduler.Core.Daemons;
 using Scheduler.Core.Execution;
 using Scheduler.Core.Scheduling;
 using Scheduler.Core.Streaming;
@@ -15,6 +16,7 @@ public static class DependencyInjection
         services.AddSingleton<SchedulerOptions>();
         services.AddSingleton<ProcessRunner>();
         services.AddSingleton<SchedulerEngine>();
+        services.AddSingleton<DaemonRegistry>();
         services.AddHostedService<SchedulerHostedService>();
         return services;
     }}
