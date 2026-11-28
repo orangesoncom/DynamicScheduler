@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Scheduler.Core;
 using Scheduler.Core.Daemons;
 using Scheduler.Core.Execution;

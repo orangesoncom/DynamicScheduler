@@ -9,6 +9,7 @@
 //
 // Token didapat dari POST /api/daemons (register) di orchestrator — ditampilin sekali doang.
 
+using Microsoft.Extensions.Logging;
 using Scheduler.Daemon;
 
 // ---------- Parse CLI args ----------
@@ -45,7 +46,7 @@ Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); }; // Ctrl+
 
 var loggerFactory = Microsoft.Extensions.Logging.LoggerFactory.Create(b =>
 {
-    b.AddSimpleConsole(o => o.MessageTemplate = "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}");
+    b.AddSimpleConsole(); // format default cukup — timestamps & level bawaan
     b.SetMinimumLevel(LogLevel.Information);
 });
 var executor = new CommandExecutor(client, workdir, loggerFactory);

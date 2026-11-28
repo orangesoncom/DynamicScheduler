@@ -248,24 +248,36 @@ public class SchedulerEngine : IDisposable
         // ---------- Remote execution: dispatch ke daemon ----------
         if (job.TargetDaemonId is { } daemonId)
         {
-            var run = new JobRun
+            // Validasi daemon dulu: harus ada & online. Gagal cepat dengan pesan jelas
+            // lebih baik daripada run nyangkut Pending di antrean daemon yang mati.
+            await using (var scopeCheck = _scopeFactory.CreateAsyncScope())
             {
-                Id = runId,
-                JobId = job.Id,
-                TriggerType = trigger,
-                Status = RunStatus.Pending, // masih nunggu daemon ambil komando
-                StartedAt = DateTime.UtcNow,
-                ExecutedOnDaemonId = daemonId,
-                LogFilePath = Path.Combine("data", "logs", $"{runId}.log")
-            };
+                var dbCheck = scopeCheck.ServiceProvider.GetRequiredService<SchedulerDbContext>();
+                var daemon = await dbCheck.Daemons.AsNoTracking().FirstOrDefaultAsync(d => d.Id == daemonId);
+                if (daemon is null)
+                {
+                    var runGone = MakeRemoteRun(runId, job, trigger, daemonId);
+                    await PersistRunAsync(runGone);
+                    _registry.CreateStream(runId);
+                    await FailRemoteRunAsync(runGone, job, $"Daemon '{daemonId}' tidak ditemukan (mungkin sudah dihapus).");
+                    return runGone;
+                }
+                if (!DaemonRegistry.IsOnline(daemon))
+                {
+                    var runOffline = MakeRemoteRun(runId, job, trigger, daemonId);
+                    await PersistRunAsync(runOffline);
+                    _registry.CreateStream(runId);
+                    var since = Math.Round((DateTime.UtcNow - daemon.LastSeenAt).TotalSeconds);
+                    await FailRemoteRunAsync(runOffline, job,
+                        $"Daemon '{daemon.Name}' offline (last seen {since}s lalu). Nyalakan daemon-nya atau ganti target job.");
+                    return runOffline;
+                }
+            }
+
+            var run = MakeRemoteRun(runId, job, trigger, daemonId);
 
             // Simpan run dulu, baru enqueue — biar gak ada komando yang ngambang tanpa record DB
-            await using (var scope = _scopeFactory.CreateAsyncScope())
-            {
-                var db = scope.ServiceProvider.GetRequiredService<SchedulerDbContext>();
-                db.JobRuns.Add(run);
-                await db.SaveChangesAsync();
-            }
+            await PersistRunAsync(run);
 
             _registry.CreateStream(runId); // SSE viewer bisa di-subscribe dari awal
             _remoteRuns[runId] = daemonId;
@@ -371,6 +383,25 @@ public class SchedulerEngine : IDisposable
     }
 
     // ============ Remote run completion (dipanggil dari DaemonApi) ============
+
+    private static JobRun MakeRemoteRun(Guid runId, Job job, TriggerType trigger, Guid daemonId) => new()
+    {
+        Id = runId,
+        JobId = job.Id,
+        TriggerType = trigger,
+        Status = RunStatus.Pending, // masih nunggu daemon ambil komando
+        StartedAt = DateTime.UtcNow,
+        ExecutedOnDaemonId = daemonId,
+        LogFilePath = Path.Combine("data", "logs", $"{runId}.log")
+    };
+
+    private async Task PersistRunAsync(JobRun run)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SchedulerDbContext>();
+        db.JobRuns.Add(run);
+        await db.SaveChangesAsync();
+    }
 
     /// <summary>
     /// Daemon lapor run udah keluar (exit code / status). Finalize di sini: update DB,
